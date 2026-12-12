@@ -629,7 +629,7 @@ const chipNote=(g,id)=>(g.chips||{})[id]?`<br><span class="note">チップ${g.ch
 function viewSession(s){
   if(!s){openSession=null;editGame=null;return tab==="set"?viewSet():viewSessions();}
   if(editGame!==null&&!s.games[editGame]) editGame=null;
-  const t=sessionTotals(s); const nets=Object.fromEntries(Object.entries(t).map(([k,v])=>[k,v.net])); const pay=settlePay(s,t), payer=venuePayer(s,t), unit=settleUnit(s);
+  const t=sessionTotals(s); const nets=Object.fromEntries(Object.entries(t).map(([k,v])=>[k,v.net])); const pay=settlePay(s,t), payer=venuePayer(s,t), host=venueHost(s), unit=settleUnit(s);
   const gap=Object.values(nets).reduce((a,b)=>a+b,0), chipOff=round1(chipGap(s)), fee=Number(s.rule.fee||0), hasExtra=(s.extras||[]).length>0;
   const head=s.members.map(id=>`<th>${esc(P(id).name)}</th>`).join("");
   const rows=s.games.map((g,gi)=>{const r=scoreGame(g.scores,s.rule,g.order||s.members,g.tobiBy);
@@ -664,15 +664,16 @@ function viewSession(s){
   <section class="card"><h2>精算</h2>
     <label class="f">場代（全員の合計・P）<input inputmode="numeric" id="sVenue" placeholder="0" value="${s.venue&&s.venue.amount||""}"></label>
     ${s.venue&&s.venue.amount?seg("vhow",[["equal","割り勘"],["win","勝ち額で"],["top","トップが払う"]],s.venue.how||"equal"):""}
-    ${s.venue&&s.venue.amount?`<div><span class="note">店へまとめて払う人</span><div class="row">${[...s.members.map(id=>[id,esc(P(id).name)]),["each","各自"]].map(([v,l])=>`<button class="chip" data-vpay="${v}" aria-pressed="${(payer||"each")===v}">${l}</button>`).join("")}</div></div>`:""}
+    ${s.venue&&s.venue.amount?`<div><span class="note">胴元（場代を受け取る人）</span><div class="row">${[["","いない"],...s.members.map(id=>[id,esc(P(id).name)])].map(([v,l])=>`<button class="chip" data-vhost="${v}" aria-pressed="${host===v}">${l}</button>`).join("")}</div></div>`:""}
+    ${s.venue&&s.venue.amount&&!host?`<div><span class="note">店へまとめて払う人</span><div class="row">${[...s.members.map(id=>[id,esc(P(id).name)]),["each","各自"]].map(([v,l])=>`<button class="chip" data-vpay="${v}" aria-pressed="${(payer||"each")===v}">${l}</button>`).join("")}</div></div>`:""}
     ${s.venue&&s.venue.amount&&venueFlips(t)?`<p class="warn">${s.venue.how==="top"?"トップが払うと収支の順番が入れ替わります。「勝ち額で」なら、順番は変わりません。":"場代を引くと収支の順番が入れ替わります。分け方を確かめてください。"}</p>`:""}
     <div class="tablebox"><table><thead><tr><th>名前</th><th>ポイント</th><th>チップ</th>${hasExtra?"<th>その他</th>":""}<th class="wrap"><span>場代・</span><span>ゲーム代</span></th><th>収支</th></tr></thead><tbody>
-    ${s.members.map(id=>`<tr><td><span class="dot" style="background:${P(id).color}"></span>${esc(P(id).name)}</td><td class="${cls(t[id].point)}">${fmtPt(t[id].point)}</td><td>${t[id].chips}</td>${hasExtra?`<td class="${cls(t[id].extra)}">${t[id].extra.toLocaleString()}</td>`:""}<td>${t[id].fee}</td><td class="${cls(t[id].yen)}"><b>${fmtP(t[id].yen)}</b></td></tr>`).join("")}
+    ${s.members.map(id=>`<tr><td><span class="dot" style="background:${P(id).color}"></span>${esc(P(id).name)}</td><td class="${cls(t[id].point)}">${fmtPt(t[id].point)}</td><td>${t[id].chips}</td>${hasExtra?`<td class="${cls(t[id].extra)}">${t[id].extra.toLocaleString()}</td>`:""}<td>${t[id].fee<0?`<span class="plus">+${(-t[id].fee).toLocaleString()}</span><br><span class="note">胴元</span>`:t[id].fee}</td><td class="${cls(t[id].yen)}"><b>${fmtP(t[id].yen)}</b></td></tr>`).join("")}
     </tbody></table></div>
     ${s.games.length?`<h3>着順の回数</h3><div class="tablebox"><table id="sRanks"><thead><tr><th>名前</th>${Array.from({length:s.rule.mode},(_,k)=>`<th>${k+1}着</th>`).join("")}<th>半荘</th></tr></thead><tbody>${s.members.map(id=>`<tr><td>${esc(P(id).name)}</td>${rankDist(t[id].spans,s.rule.mode).map(x=>`<td>${round1(x)}</td>`).join("")}<td>${t[id].games}</td></tr>`).join("")}</tbody></table></div>`:""}
     <div class="list">${pay.map(x=>`<div class="item" style="cursor:default"><span>${esc(P(x.from).name)} → ${esc(P(x.to).name)}</span><b class="num">${x.yen.toLocaleString()}P</b></div>`).join("")||'<span class="note">まだ精算はありません</span>'}</div>
     <div><span class="note">渡す額の丸め</span>${seg("vunit",[[1,"そのまま"],[10,"10P"],[100,"100P"]],unit)}</div>
-    ${payer?`<p class="note"><b>${esc(P(payer).name)}が場代 ${venueTotal(s,t).toLocaleString()}Pをまとめて店へ払います。</b>そのため、他の人は自分の場代の分を足して渡します。${esc(P(payer).name)}は、人とのやり取り ${fmtP(pay.reduce((a,x)=>a+(x.to===payer?x.yen:x.from===payer?-x.yen:0),0))}、店へ −${venueTotal(s,t).toLocaleString()}P です。</p>`:fee||(s.venue&&s.venue.amount)?`<p class="note">場代は各自が店へ払う形なので、人の間の精算には入れず、収支からだけ引いています。</p>`:""}
+    ${host?`<p class="note"><b>胴元の${esc(P(host).name)}が場代 ${(-t[host].fee+fee).toLocaleString()}Pを受け取ります。</b>そのため、他の人は自分の場代の分を足して渡します。${esc(P(host).name)}の収支には、受け取った場代が入っています。</p>`:payer?`<p class="note"><b>${esc(P(payer).name)}が場代 ${venueTotal(s,t).toLocaleString()}Pをまとめて店へ払います。</b>そのため、他の人は自分の場代の分を足して渡します。${esc(P(payer).name)}は、人とのやり取り ${fmtP(pay.reduce((a,x)=>a+(x.to===payer?x.yen:x.from===payer?-x.yen:0),0))}、店へ −${venueTotal(s,t).toLocaleString()}P です。</p>`:fee||(s.venue&&s.venue.amount)?`<p class="note">場代は各自が店へ払う形なので、人の間の精算には入れず、収支からだけ引いています。</p>`:""}
     ${unit>1?`<p class="note">渡す額は一人ずつの合計を${unit}P単位に四捨五入し、端数は${esc(P(roundHolder(s,t)).name)}が受けます。上の表の収支はそのままです。</p>`:""}
     ${gap?`<p class="warn">やり取りの合計が ${gap.toLocaleString()}Pずれています。チップやその他の項目の回数を確かめてください。</p>`:""}
     ${s.games.length?`<button class="wide" id="sShare">精算を共有（LINE など）</button><textarea id="shareBox" readonly hidden rows="8"></textarea>`:""}
@@ -791,6 +792,7 @@ function bindSession(){
     s.done=s.games.length; save(); openSession=null; tab="sessions"; render(); window.scrollTo(0,0); toast("記録しました"); };
   document.getElementById("sVenue").onchange=e=>{const n=parseSigned(e.target.value)||0; s.venue={...s.venue,amount:Math.max(n,0)}; save(); render();};
   document.querySelectorAll("[data-vhow]").forEach(b=>b.onclick=()=>{s.venue={...s.venue,how:b.dataset.vhow}; save(); render();});
+  document.querySelectorAll("[data-vhost]").forEach(b=>b.onclick=()=>{s.venue={...s.venue,host:b.dataset.vhost}; save(); render();});
   document.querySelectorAll("[data-vpay]").forEach(b=>b.onclick=()=>{s.venue={...s.venue,payer:b.dataset.vpay}; save(); render();});
   document.querySelectorAll("[data-vunit]").forEach(b=>b.onclick=()=>{s.venue={...s.venue,unit:Number(b.dataset.vunit)}; save(); render();});
   document.getElementById("sSave").onclick=()=>{

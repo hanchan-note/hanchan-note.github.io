@@ -324,9 +324,9 @@ function venueShares(nets,amount,how){
   if(how==="win"&&W>0) return roundKeepTotal(Object.fromEntries(ids.map(id=>{const w=Math.max(nets[id],0); return [id,w+(a-W)/n];})));
   return roundKeepTotal(Object.fromEntries(ids.map(id=>[id,a/n])));
 }
-// 場代を引いたあとに、収支の順番が入れ替わるか
+// 場代を引いたあとに、収支の順番が入れ替わるか。胴元は場代を受け取って上がるのが当たり前なので比べない
 function venueFlips(t){
-  const ids=Object.keys(t);
+  const ids=Object.keys(t).filter(id=>t[id].fee>=0);
   return ids.some(a=>ids.some(b=>t[a].net>t[b].net&&t[a].yen<t[b].yen));
 }
 function sessionTotals(s){
@@ -339,8 +339,10 @@ function sessionTotals(s){
     Object.entries(r.res).forEach(([id,v])=>{ if(!t[id])return; t[id].point=round1(t[id].point+v.point); t[id].games++; t[id].ranks.push(v.rank); t[id].spans.push({best:v.best,worst:v.worst,n:s.rule.mode}); });
   });
   const net = roundKeepTotal(Object.fromEntries(Object.entries(t).map(([id,v])=>[id, v.point*s.rule.rate + v.chips*s.rule.chipRate + v.extra])));
-  const venue=s.venue||{}, vs=venueShares(net,venue.amount,venue.how);
-  Object.entries(t).forEach(([id,v])=>{ v.net=net[id]; v.fee+=vs[id]; v.yen=v.net-v.fee; });
+  // 胴元がいれば、場代は胴元の外の人で分けて、胴元が全部受け取る
+  const venue=s.venue||{}, host=venueHost(s), others=host?Object.fromEntries(Object.entries(net).filter(([id])=>id!==host)):net, vs=venueShares(others,venue.amount,venue.how);
+  if(host) vs[host]=-Object.values(vs).reduce((a,b)=>a+b,0);
+  Object.entries(t).forEach(([id,v])=>{ v.net=net[id]; v.fee+=vs[id]||0; v.yen=v.net-v.fee; });
   return t;
 }
 
@@ -351,7 +353,9 @@ function settleText(s,name){
   const lines=[`${m}/${d} 半荘ノート`,...s.members.slice().sort((a,b)=>t[b].yen-t[a].yen).map(id=>`${name(id)} ${t[id].yen===0?"±0P":(t[id].yen>0?"+":"−")+p(Math.abs(t[id].yen))}`)];
   lines.push(...settlePay(s,t).map(x=>`${name(x.from)} → ${name(x.to)} ${p(x.yen)}`));
   const payer=venuePayer(s,t), unit=settleUnit(s);
-  if(payer) lines.push(`※場代${p(venueTotal(s,t))}は${name(payer)}がまとめて店へ払うので、各自の場代の分を足して渡します`);
+  const host=venueHost(s);
+  if(host) lines.push(`※場代${p(-t[host].fee+Number(s.rule.fee||0))}は胴元の${name(host)}が受け取るので、各自の場代の分を足して渡します`);
+  else if(payer) lines.push(`※場代${p(venueTotal(s,t))}は${name(payer)}がまとめて店へ払うので、各自の場代の分を足して渡します`);
   else if(s.members.some(id=>t[id].fee)) lines.push("※場代は収支から引いてあり、やり取りには入れていません");
   if(unit>1) lines.push(`※やり取りは${unit}P単位で、端数は${name(roundHolder(s,t))}が受けます`);
   // 同じ卓の人がアドレスを開いても、記録は記録した人の端末にしかない。結果へのリンクと読まれないよう、アプリの紹介として書く
@@ -359,17 +363,22 @@ function settleText(s,name){
   return lines.join("\n");
 }
 
-// 場代を店へまとめて払う人。選んでいなければ収支が一番の人、"each" は各自が払うので空を返す
+// 胴元：卓のメンバーの1人が場代を受け取る。いなければ空
+function venueHost(s){
+  const v=s.venue||{};
+  return Number(v.amount||0)&&s.members.includes(v.host)?v.host:"";
+}
+// 場代を店へまとめて払う人。選んでいなければ収支が一番の人、"each" は各自が払うので空を返す。胴元がいれば店へは払わないので空
 function venuePayer(s,t=sessionTotals(s)){
   const v=s.venue||{};
-  if(!Number(v.amount||0)||v.payer==="each") return "";
+  if(!Number(v.amount||0)||v.payer==="each"||venueHost(s)) return "";
   return s.members.includes(v.payer)?v.payer:s.members.reduce((a,b)=>t[b].yen>t[a].yen?b:a);
 }
 const settleUnit=s=>Number((s.venue||{}).unit??100);
 // 店へ払う総額。上の表の場代の列の合計と同じ
 const venueTotal=(s,t=sessionTotals(s))=>s.members.reduce((a,id)=>a+t[id].fee,0);
-// 丸めの端数を受ける人。店へ払う人がいればその人、いなければ一番勝った人
-const roundHolder=(s,t=sessionTotals(s))=>venuePayer(s,t)||s.members.reduce((a,b)=>t[b].net>t[a].net?b:a);
+// 丸めの端数を受ける人。胴元か店へ払う人がいればその人、いなければ一番勝った人
+const roundHolder=(s,t=sessionTotals(s))=>venueHost(s)||venuePayer(s,t)||s.members.reduce((a,b)=>t[b].net>t[a].net?b:a);
 // 一人ずつの受け渡しの合計を unit 単位に四捨五入する。全員の合計が変わらないように、端数は holder が受ける
 function roundBal(bal,unit,holder){
   if(unit<=1) return bal;
@@ -380,8 +389,10 @@ function roundBal(bal,unit,holder){
 }
 // セットのやり取り。店へ払う人がいれば場代の分も人の間で集める。収支の表は丸めず、渡す額だけ人ごとの合計で丸める
 function settlePay(s,t=sessionTotals(s)){
-  const payer=venuePayer(s,t), bal={};
-  s.members.forEach(id=>{bal[id]=payer?t[id].yen:t[id].net;});
+  // 胴元がいれば、場代も人の間で渡すので収支そのまま
+  const payer=venuePayer(s,t), host=venueHost(s), bal={};
+  // 胴元のときは、ルールのゲーム代（各自が店へ払う）を除いた場代の分だけ足す
+  s.members.forEach(id=>{bal[id]=payer?t[id].yen:host?t[id].net-(t[id].fee-Number(s.rule.fee||0)):t[id].net;});
   if(payer) bal[payer]+=venueTotal(s,t);
   return settle(roundBal(bal,settleUnit(s),roundHolder(s,t)));
 }
@@ -496,4 +507,4 @@ function backupDue(d){
   return gameCount(d)-Math.max(Number(d.settings.backupGames||0),Number(d.settings.nudgeSkip||0)) >= every;
 }
 
-if(typeof module!=="undefined") module.exports={codeNumber,APP_LINE,STOPPED_CODES,settlePay,venuePayer,settleUnit,venueTotal,roundHolder,basicFilter,mergeBackup,syncGameChips,startGameChips,stopGameChips,settleText,rankDist,outOf,nextOut,TRIAL_DAYS,canTrial,startTrial,swapPlayer,mergePlayer,parseUma,umaHelp,hasSample,clearSample,parseSigned,parseScore,scoreText,freeResult,scoreGame,roundKeepTotal,extraGap,chipGap,sessionTotals,settle,filterSessions,playerStats,toCSV,RULE_PRESETS,verifyCode,isUnlocked,CODE_EPOCH,isBackup,gameCount,nextSnaps,unsavedGames,backupDue,ruleNote,tieGroups,venueShares,venueFlips,impossibleScore,scoreUnit,roundScore,playersByRecent,FREE_PLAYERS,canAddPlayer,GUESTS,ensureGuest,freeSummary,freeDays,filterFree,chipFor,quickTable,backupSummary,logEntries,logTotals,dayMap,monthGrid,shiftMonth};
+if(typeof module!=="undefined") module.exports={codeNumber,APP_LINE,STOPPED_CODES,settlePay,venuePayer,venueHost,settleUnit,venueTotal,roundHolder,basicFilter,mergeBackup,syncGameChips,startGameChips,stopGameChips,settleText,rankDist,outOf,nextOut,TRIAL_DAYS,canTrial,startTrial,swapPlayer,mergePlayer,parseUma,umaHelp,hasSample,clearSample,parseSigned,parseScore,scoreText,freeResult,scoreGame,roundKeepTotal,extraGap,chipGap,sessionTotals,settle,filterSessions,playerStats,toCSV,RULE_PRESETS,verifyCode,isUnlocked,CODE_EPOCH,isBackup,gameCount,nextSnaps,unsavedGames,backupDue,ruleNote,tieGroups,venueShares,venueFlips,impossibleScore,scoreUnit,roundScore,playersByRecent,FREE_PLAYERS,canAddPlayer,GUESTS,ensureGuest,freeSummary,freeDays,filterFree,chipFor,quickTable,backupSummary,logEntries,logTotals,dayMap,monthGrid,shiftMonth};
