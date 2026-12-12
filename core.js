@@ -452,6 +452,9 @@ function playerStats(sessions, n){
     const g=p.spans.length;
     p.avgRank = p.ranks.length? p.ranks.reduce((a,b)=>a+b,0)/p.ranks.length : null;
     p.top = g ? p.spans.filter(r=>r.best===1).length/g : null;
+    // 2着率・3着率も、同着ならその順位に含める（2026-12-13 本人「2着3着率も作って欲しい」）
+    p.second = g ? p.spans.filter(r=>r.best<=2&&r.worst>=2).length/g : null;
+    p.third = g ? p.spans.filter(r=>r.best<=3&&r.worst>=3).length/g : null;
     p.rentai = g ? p.spans.filter(r=>r.best<=2).length/g : null;
     p.lastAvoid = g ? 1 - p.spans.filter(r=>r.worst===r.n).length/g : null;
     p.dist = rankDist(p.spans,n);
