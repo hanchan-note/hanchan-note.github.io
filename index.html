@@ -451,8 +451,8 @@ function viewStats(){
   <section class="card"><h2>収支の動き</h2><div class="chartbox"><canvas id="c1" aria-label="収支の推移"></canvas></div></section>
   ${statModes(sel).map(m=>{const ms=playerStats(sel.filter(s=>s.rule.mode===m),m), mi=Object.keys(ms).filter(id=>ms[id].games).sort((a,b)=>ms[a].avgRank-ms[b].avgRank), mn=modeName(m);
     return `<section class="card"><h2>着順（${mn}）</h2>
-    <div class="tablebox"><table><thead><tr><th>名前</th><th>半荘</th><th>平均着順</th><th>トップ率</th><th>2着率</th>${m===4?"<th>3着率</th>":""}<th>連対率</th><th>ラス回避</th></tr></thead>
-    <tbody>${mi.map(id=>{const p=ms[id];return `<tr><td><span class="dot" style="background:${P(id).color}"></span>${esc(P(id).name)}</td><td>${p.games}</td><td>${p.avgRank?p.avgRank.toFixed(2):"-"}</td><td>${pct(p.top)}</td><td>${pct(p.second)}</td>${m===4?`<td>${pct(p.third)}</td>`:""}<td>${pct(p.rentai)}</td><td>${pct(p.lastAvoid)}</td></tr>`}).join("")}</tbody></table></div>
+    <div class="tablebox"><table><thead><tr><th>名前</th><th>半荘</th><th>平均着順</th><th>トップ率</th><th>2着率</th><th>3着率</th>${m===4?"<th>連対率</th><th>ラス回避</th>":""}</tr></thead>
+    <tbody>${mi.map(id=>{const p=ms[id];return `<tr><td><span class="dot" style="background:${P(id).color}"></span>${esc(P(id).name)}</td><td>${p.games}</td><td>${p.avgRank?p.avgRank.toFixed(2):"-"}</td><td>${pct(p.top)}</td><td>${pct(p.second)}</td><td>${pct(p.third)}</td>${m===4?`<td>${pct(p.rentai)}</td><td>${pct(p.lastAvoid)}</td>`:""}</tr>`}).join("")}</tbody></table></div>
     <div class="chartbox"><canvas id="c2-${m}" aria-label="${mn}の着順の割合"></canvas></div></section>`;}).join("")}
   ${new Set(sel.map(s=>Number(s.rule.rate))).size>1?`<section class="card"><h2>レート収支</h2><p class="note">レートごとに分けた、それぞれの収支を表示しています。</p><div class="chartbox"><canvas id="c3" aria-label="レート収支"></canvas></div></section>`:""}
   ` : freeSel().length?"":`<section class="card"><p>この条件に合う記録はありません。条件を外すか、セットかフリーのタブから入れてください。</p></section>`}`;
