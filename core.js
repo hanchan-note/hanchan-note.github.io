@@ -346,6 +346,7 @@ function sessionTotals(s){
   return t;
 }
 
+const STAT_LINE="この成績は、無料のアプリ「半荘ノート」で出しました https://hanchan-note.github.io/";
 const APP_LINE="この精算は、無料のアプリ「半荘ノート」で出しました https://hanchan-note.github.io/";
 // LINE などへ貼る精算の文。name は id から名前を返す関数
 function settleText(s,name){
@@ -368,6 +369,27 @@ function venueHost(s){
   const v=s.venue||{};
   return Number(v.amount||0)&&s.members.includes(v.host)?v.host:"";
 }
+// LINE などへ貼る、1人分の成績の文。四麻と三麻は着順の意味が違うので分けて出す
+// conds は画面で選んでいる条件の言葉。free はフリーの半荘で、本人の分だけ渡す
+function statText(sessions,id,name,{conds=[],free=[]}={}){
+  const p=v=>v===0?"±0P":(v>0?"+":"−")+Math.abs(v).toLocaleString("ja-JP")+"P", pt=v=>(v>0?"+":v<0?"−":"±")+Math.abs(v).toFixed(1), pc=v=>(v*100).toFixed(0)+"%";
+  const day=d=>d.split("-").map(Number).join("/"), mine=sessions.filter(s=>s.members.includes(id)), all=playerStats(mine,4)[id];
+  const games=all?all.games:0, dates=[...(games?mine.map(s=>s.date):[]),...free.map(g=>g.date)].sort();
+  const lines=[conds.length?`${name}の成績`:`${name}の通算成績`];
+  if(!dates.length) return [...lines,"記録はまだありません","",STAT_LINE].join("\n");
+  lines.push(dates[0]===dates[dates.length-1]?day(dates[0]):`${day(dates[0])}〜${day(dates[dates.length-1])}`);
+  if(conds.length) lines.push(`条件：${conds.join("、")}`);
+  if(games) lines.push("",`【セット】${mine.filter(s=>s.games.length).length}回・${games}半荘`,`収支 ${p(all.yen)}`);
+  if(games) [4,3].forEach(m=>{ const x=playerStats(mine.filter(s=>s.rule.mode===m),m)[id]; if(!x||!x.games) return;
+    lines.push("",`■${m===3?"三麻":"四麻"} ${x.games}半荘`,`ポイント ${pt(x.point)}`,`平均着順 ${x.avgRank.toFixed(2)}`,`トップ率 ${pc(x.top)}`,`2着率 ${pc(x.second)}`,`3着率 ${pc(x.third)}`);
+    if(m===4) lines.push(`4着率 ${pc(1-x.lastAvoid)}`); });
+  if(free.length) lines.push("",`【フリー】${free.length}半荘`,`収支 ${p(freeSummary(free).total)}`);
+  [4,3].forEach(m=>{ const g=free.filter(x=>x.rule.mode===m); if(!g.length) return; const f=freeSummary(g), r=k=>pc(g.filter(x=>x.rank===k).length/g.length);
+    lines.push("",`■${m===3?"三麻":"四麻"} ${g.length}半荘`,`ポイント ${pt(f.point)}`,`平均着順 ${f.avgRank.toFixed(2)}`,`トップ率 ${r(1)}`,`2着率 ${r(2)}`,`3着率 ${r(3)}`);
+    if(m===4) lines.push(`4着率 ${r(4)}`); });
+  return [...lines,"",STAT_LINE].join("\n");
+}
+
 // 場代を店へまとめて払う人。選んでいなければ収支が一番の人、"each" は各自が払うので空を返す。胴元がいれば店へは払わないので空
 function venuePayer(s,t=sessionTotals(s)){
   const v=s.venue||{};
@@ -510,4 +532,4 @@ function backupDue(d){
   return gameCount(d)-Math.max(Number(d.settings.backupGames||0),Number(d.settings.nudgeSkip||0)) >= every;
 }
 
-if(typeof module!=="undefined") module.exports={codeNumber,APP_LINE,STOPPED_CODES,settlePay,venuePayer,venueHost,settleUnit,venueTotal,roundHolder,basicFilter,mergeBackup,syncGameChips,startGameChips,stopGameChips,settleText,rankDist,outOf,nextOut,TRIAL_DAYS,canTrial,startTrial,swapPlayer,mergePlayer,parseUma,umaHelp,hasSample,clearSample,parseSigned,parseScore,scoreText,freeResult,scoreGame,roundKeepTotal,extraGap,chipGap,sessionTotals,settle,filterSessions,playerStats,toCSV,RULE_PRESETS,verifyCode,isUnlocked,CODE_EPOCH,isBackup,gameCount,nextSnaps,unsavedGames,backupDue,ruleNote,tieGroups,venueShares,venueFlips,impossibleScore,scoreUnit,roundScore,playersByRecent,FREE_PLAYERS,canAddPlayer,GUESTS,ensureGuest,freeSummary,freeDays,filterFree,chipFor,quickTable,backupSummary,logEntries,logTotals,dayMap,monthGrid,shiftMonth};
+if(typeof module!=="undefined") module.exports={codeNumber,APP_LINE,STAT_LINE,statText,STOPPED_CODES,settlePay,venuePayer,venueHost,settleUnit,venueTotal,roundHolder,basicFilter,mergeBackup,syncGameChips,startGameChips,stopGameChips,settleText,rankDist,outOf,nextOut,TRIAL_DAYS,canTrial,startTrial,swapPlayer,mergePlayer,parseUma,umaHelp,hasSample,clearSample,parseSigned,parseScore,scoreText,freeResult,scoreGame,roundKeepTotal,extraGap,chipGap,sessionTotals,settle,filterSessions,playerStats,toCSV,RULE_PRESETS,verifyCode,isUnlocked,CODE_EPOCH,isBackup,gameCount,nextSnaps,unsavedGames,backupDue,ruleNote,tieGroups,venueShares,venueFlips,impossibleScore,scoreUnit,roundScore,playersByRecent,FREE_PLAYERS,canAddPlayer,GUESTS,ensureGuest,freeSummary,freeDays,filterFree,chipFor,quickTable,backupSummary,logEntries,logTotals,dayMap,monthGrid,shiftMonth};

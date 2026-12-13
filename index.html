@@ -281,6 +281,12 @@ function toast(msg){ const old=document.getElementById("toast"); if(old) old.rem
 function askDel(msg){ if(db.settings.delAsk===false) return true;
   const hint=db.settings.delHintDone?"":"\n\nこの確認は、設定の「消すときの確認」で出さないようにできます。";
   const yes=confirm(msg+hint); if(hint){db.settings.delHintDone=true;save();} return yes; }
+// 文を LINE などへ渡す。共有が使えなければコピーし、それもできなければ欄に出す
+async function shareText(text,boxId,what){
+  if(navigator.share){ try{ await navigator.share({text}); return; }catch(e){ if(e.name==="AbortError") return; } }
+  try{ await navigator.clipboard.writeText(text); toast(`${what}の文をコピーしました。LINE に貼り付けてください`); }
+  catch(e){ const b=document.getElementById(boxId); b.value=text; b.hidden=false; b.focus(); b.select(); toast("文を長押ししてコピーしてください"); }
+}
 function undoable(label,fn){
   const before=JSON.stringify(db);
   fn(); save(); undo={label,before};
@@ -404,6 +410,9 @@ function summaryCanvas(sel){
   text("半荘ノート",W-pad,c.height-44,26,{color:MUTE,align:"right"});
   return c;
 }
+// 1人分の成績の文に書く条件。四麻と三麻は文の中で分けて出す
+const statConds=()=>[...(filter.from?[`${filter.from.replace(/-/g,"/")}から`]:[]),...(filter.to?[`${filter.to.replace(/-/g,"/")}まで`]:[]),...(filter.mode?[`${modeName(Number(filter.mode))}だけ`]:[]),...(filter.kind?[filter.kind==="set"?"セットだけ":"フリーだけ"]:[]),
+  ...(filter.rates.length?[filter.rates.map(rateName).join("・")]:[]),...(filter.tags.length?[`場所 ${filter.tags.join("・")}`]:[]),...(filter.members.length?[`${filter.members.map(id=>P(id).name).join("・")}がいた回`]:[]),...(filter.pick.length?[`選んだ${filter.pick.length}回`]:[])];
 function viewStats(){
   // 拡張が切れた端末で保存した条件を押しても、絞りは無料の分だけにする。表とグラフで数字をそろえる
   if(!unlocked()) filter=basicFilter(filter);
@@ -445,6 +454,7 @@ function viewStats(){
       <tbody>${ids.map(id=>{const p=st[id];return `<tr><td><span class="dot" style="background:${P(id).color}"></span>${esc(P(id).name)}</td><td class="${cls(p.yen)}">${fmtP(p.yen)}</td><td class="${cls(p.point)}">${fmtPt(p.point)}</td><td>${p.games}</td></tr>`}).join("")}</tbody>
     </table></div>
     ${more("収支＝ポイント×千点あたり＋チップ×1枚あたり＋その他の項目−場代。同点のときはウマ・オカを分けず、記録のときに選んだ人を上位にします（分け合う形を選んだセットを除く）。","収支の計算と同点の扱い")}
+    <div><span class="note">1人分の成績を送る（LINE など）。送る人の名前を押します。${statConds().length?"選んでいる条件の成績になります。":""}</span><div class="row">${ids.filter(id=>st[id].games).map(id=>`<button class="chip" data-sendstat="${id}">${esc(P(id).name)}</button>`).join("")}</div><textarea id="statBox" aria-label="送る成績の文" readonly hidden rows="10"></textarea></div>
     <button class="small" id="sumImg">1枚の画像にまとめる${unlocked()?"":'<span class="lock">拡張</span>'}</button>
     <div class="stack" id="sumBox" hidden><img id="sumPrev" alt="成績をまとめた画像" style="width:100%;border:1px solid var(--line);border-radius:10px"><button class="small primary" id="sumSave">画像を保存・共有</button></div>
   </section>
@@ -477,6 +487,8 @@ function bindStats(){
     if(!unlocked()){document.getElementById("saveLock").hidden=false;return;}
     document.getElementById("saveBox").hidden=false;document.getElementById("saveName").focus();};
   document.getElementById("toSettings").onclick=()=>{tab="settings";render();};
+  document.querySelectorAll("[data-sendstat]").forEach(b=>b.onclick=()=>{ const id=b.dataset.sendstat;
+    shareText(statText(statSel(),id,P(id).name,{conds:statConds(),free:id===db.settings.me?freeSel():[]}),"statBox","成績"); });
   const sumI=document.getElementById("sumImg"); let sumC=null;
   if(sumI) sumI.onclick=()=>{ if(!unlocked()){toast("成績の1枚まとめは拡張機能です");return;}
     sumC=summaryCanvas(statSel()); document.getElementById("sumPrev").src=sumC.toDataURL("image/png"); document.getElementById("sumBox").hidden=false; };
@@ -781,12 +793,7 @@ function bindSession(){
   const no=document.getElementById("editNo"); if(no) no.onclick=()=>{editGame=null;render();};
   document.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>{editGame=Number(b.dataset.edit);render();document.getElementById("gHead").scrollIntoView({block:"center"});});
   document.querySelectorAll("[data-del]").forEach(b=>b.onclick=()=>{if(!askDel(`${Number(b.dataset.del)+1}半荘目を消しますか？`))return; editGame=null;undoable("半荘を消しました",()=>{s.games.splice(Number(b.dataset.del),1); syncGameChips(s);});});
-  const sh=document.getElementById("sShare"); if(sh) sh.onclick=async()=>{
-    const text=settleText(s,id=>P(id).name);
-    if(navigator.share){ try{ await navigator.share({text}); return; }catch(e){ if(e.name==="AbortError") return; } }
-    try{ await navigator.clipboard.writeText(text); toast("精算の文をコピーしました。LINE に貼り付けてください"); }
-    catch(e){ const b=document.getElementById("shareBox"); b.value=text; b.hidden=false; b.focus(); b.select(); toast("文を長押ししてコピーしてください"); }
-  };
+  const sh=document.getElementById("sShare"); if(sh) sh.onclick=()=>shareText(settleText(s,id=>P(id).name),"shareBox","精算");
   const done=document.getElementById("sDone"); if(done) done.onclick=()=>{
     if(live().some(i=>i.value.trim()!=="")){document.getElementById("gErr").textContent="入れかけの点数があります。先に「この半荘を記録する」を押すか、消してください";document.getElementById("gErr").scrollIntoView({block:"center"});return;}
     s.done=s.games.length; save(); openSession=null; tab="sessions"; render(); window.scrollTo(0,0); toast("記録しました"); };
@@ -1174,6 +1181,7 @@ const HOWTO=[
   ["半荘ごとのチップ","セットのチップの欄の「半荘ごとに入れる」を押すと、半荘の点数と一緒に枚数を入れる形になり、合計は自動で出ます。拡張機能です。"],
   ["成績を1枚の画像にする","成績のタブで条件を選び、「1枚の画像にまとめる」を押します。収支、ポイント、収支の動き、着順が1枚になります。拡張機能です。"],
   ["精算を LINE で送る","精算の「精算を共有」を押して、送り先に LINE のグループを選びます。名前ごとの収支と、誰が誰にいくら渡すかが文字で送られます。無料で使えます。"],
+  ["1人分の成績を LINE で送る","成績のタブで、送る人の名前を押して、送り先を選びます。収支、ポイント、平均着順、着順の割合が文字で送られます。期間などの条件を選んでいるときは、その条件の成績になります。「自分」に選んだ人には、フリーの成績も入ります。無料で使えます。"],
   ["4人で回す三麻","三麻のルールで4人を選んで始めると、半荘ごとに「抜ける人」を押して残りの3人の点数を入れる形になります。抜ける人はアプリが順番に次の人へ移すので、違うときだけ押し直します。"],
   ["点数の入れ方","四麻は100点棒があるので100点単位で、325 で 32500点です。三麻は千点単位で、32.5 で 32500点です。"],
   ["同点のとき","セットで同じ点数の人がいると、記録のときに上位にする人を聞きます。起家に近い人を押してください。ウマ・オカを分け合う形は、「持ち点・ウマを変える」で選べます。"],
