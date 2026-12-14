@@ -234,7 +234,7 @@ const HOW={
   sessions:["「＋ セットを記録」か「＋ フリーを記録」を押す","行を押すと開いて、直したり消したりできる","一覧とカレンダーを切り替えて見る（細かい集計は成績のタブで行う）"],
   set:["「＋ 新しく始める」でルールとメンバーを選ぶ","半荘ごとに点数を入れて「この半荘を記録する」を押す","終わったらチップと場代を入れて「このセッションを記録する」を押す"],
   free:["四麻か三麻を選ぶ（ルールは最初に一度決めるだけ）","着順を押して、点数を入れる","「記録する」で今日の合計が出る"],
-  players:["ルールを選んで「セットで使う」か「フリーで使う」を押す。ないルールは「ルールを作る」で作れる","一緒に打つ人を「メンバーを追加」で入れる","自分の行の「自分」を押すと、その人の収支がセッションの合計と成績に入る"],
+  players:["保存したルールか「よくあるルールを見る」から選び、「セットで使う」か「フリーで使う」を押す。ないルールは「ルールを作る」で作れる","一緒に打つ人を「メンバーを追加」で入れる","自分の行の「自分」を押すと、その人の収支がセッションの合計と成績に入る"],
   stats:["期間やレート、メンバーなどを選ぶ（何も選ばなければ全部の記録を集計する）","下の表とグラフが選んだ条件で変わる","フリーの成績は上、セットの成績はその下に出る"],
 };
 // 自分で記録を入れたあとは、慣れたものとして閉じて出す
@@ -584,12 +584,19 @@ function viewSet(){
 const MEM_SHOW=8;
 const unitNote=r=>r.mode===4?`<p class="unitnote"><b>四麻は100点単位</b>：300 で 30000点、325 で 32500点。箱下は「−」を押します。<br>※三麻と入力方法が違います（三麻は千点単位）</p>`:`<p class="unitnote sanma"><b>三麻は千点単位</b>：30 で 30000点、32.5 で 32500点。箱下は「−」を押します。<br>※四麻と入力方法が違います（四麻は100点単位）</p>`;
 const presetOf=v=>{ if(v.startsWith("r:")){const x=db.rules.find(r=>r.id===v.slice(2)); return {label:x.name,tie:"seat",...x.rule};} return RULE_PRESETS[v]; };
+// セットのルールを選ぶ。よくあるルールは最初の一覧に出していないので、選んだときに足す
+function pickPreset(v){
+  const s=document.getElementById("nPreset");
+  if(![...s.options].some(o=>o.value===v)) s.add(new Option(presetOf(v).label,v));
+  s.value=v; s.onchange();
+}
 function newBoxHTML(){
   const last=db.settings.lastMembers||[], ps=playersByRecent(db).filter(p=>!p.guest);
   const memChip=p=>`<button class="chip" data-mem="${p.id}" aria-pressed="${last.includes(p.id)}">${esc(p.name)}</button>`;
   return `<div class="grid2"><label class="f">日付<input type="date" id="nDate" value="${today()}"></label><label class="f">場所（任意）<input id="nTags" list="tagList" placeholder="例：駅前"></label></div>
   <datalist id="tagList">${allTags().map(t=>`<option value="${esc(t)}">`).join("")}</datalist>
-  <label class="f">ルール<select id="nPreset">${db.rules.map(x=>`<option value="r:${x.id}" ${db.settings.defaultRule===x.id?"selected":""}>${esc(x.name)}</option>`).join("")}${Object.entries(RULE_PRESETS).map(([k,v])=>`<option value="${k}">${v.label}</option>`).join("")}</select></label>
+  <label class="f">ルール<select id="nPreset">${db.rules.map(x=>`<option value="r:${x.id}" ${db.settings.defaultRule===x.id?"selected":""}>${esc(x.name)}</option>`).join("")||`<option value="m4f">${RULE_PRESETS.m4f.label}</option>`}</select></label>
+  <details id="nCommon"><summary>よくあるルールから選ぶ</summary><div class="stack" style="margin-top:8px">${Object.entries(RULE_PRESETS).map(([k,v])=>`<button class="chip" data-npreset="${k}" style="text-align:left">${v.label}</button>`).join("")}</div></details>
   <p class="note" id="nRuleNote"></p>
   <div class="grid2"><label class="f">千点あたり（P）<input type="number" id="nRate" value="50" inputmode="decimal"></label><label class="f">チップ1枚（P）<input type="number" id="nChip" value="0" inputmode="decimal"></label></div>
   <input type="hidden" id="nFee" value="0">
@@ -613,6 +620,7 @@ function bindSet(){
       document.getElementById("nStart").value=p.start;document.getElementById("nRet").value=p.ret;document.getElementById("nUma").value=p.uma.join(",");document.getElementById("nTie").value=p.tie||"seat";document.getElementById("nRound").value=p.round||"";document.getElementById("nDouble").value=p.tobiDouble||"";document.getElementById("nDoubleBox").style.display=p.tobi?"":"none";
       document.getElementById("nRuleNote").innerHTML=`${p.note?esc(p.note)+"<br>":""}${ruleNote(p)}`;};
     document.getElementById("nPreset").onchange=fill; fill();
+    box.querySelectorAll("[data-npreset]").forEach(b=>b.onclick=()=>{ pickPreset(b.dataset.npreset); document.getElementById("nCommon").open=false; });
     document.getElementById("nRate").onchange=e=>{document.getElementById("nChip").value=chipFor(presetOf(document.getElementById("nPreset").value).mode,e.target.value);};
     const mem=(db.settings.lastMembers||[]).filter(id=>db.players.some(p=>p.id===id));
     box.querySelectorAll("[data-mem]").forEach(b=>b.onclick=()=>{const i=mem.indexOf(b.dataset.mem); i>=0?mem.splice(i,1):mem.push(b.dataset.mem); b.setAttribute("aria-pressed",i<0);});
@@ -1043,11 +1051,10 @@ function viewPlayers(){
   return `<section class="card">${howBox("players")}</section>
   <section class="card"><h2>保存したルール</h2>
   <div class="list">${db.rules.map(x=>`<div class="stack item" style="cursor:default;display:grid"><div><b>${esc(x.name)}</b>${def===x.id?' <span class="tag">既定</span>':""}<br><span class="meta">${ruleLine(x.rule)}<br>${ruleNote(x.rule)}</span></div>
-    <div class="row"><button class="small" data-suse="r:${x.id}">セットで使う</button><button class="small" data-ruse="${x.id}">フリーで使う</button><button class="small ghost" data-redit="${x.id}">直す</button><button class="small ghost" data-rdef="${x.id}">${def===x.id?"既定を外す":"既定にする"}</button><button class="small ghost" data-rdel="${x.id}">消す</button></div></div>`).join("")||'<p class="note">まだありません。下の「ルールを作る」で作れます。</p>'}</div>
+    <div class="row"><button class="small" data-suse="r:${x.id}">セットで使う</button><button class="small" data-ruse="${x.id}">フリーで使う</button><button class="small ghost" data-redit="${x.id}">直す</button><button class="small ghost" data-rdef="${x.id}">${def===x.id?"既定を外す":"既定にする"}</button><button class="small ghost" data-rdel="${x.id}">消す</button></div></div>`).join("")||'<p class="note">まだありません。下の「よくあるルールを見る」で選ぶか、「ルールを作る」で作れます。</p>'}</div>
   ${db.rules.length?more("保存したルールは、フリーとセットの画面で選ぶだけで使えます。既定にしたルールは、最初から選ばれた状態で出ます。","保存したルールの使い方"):""}
+  <details id="rCommon"><summary>よくあるルールを見る</summary><div class="list" style="margin-top:8px">${["m4f","m4g","m3f"].map(k=>{const r=RULE_PRESETS[k];return `<div class="stack item" style="cursor:default;display:grid"><div><b>${r.label}</b><br><span class="meta">${r.note}<br>${ruleNote(r)}</span></div><div class="row"><button class="small" data-suse="${k}">セットで使う</button><button class="small" data-puse="${k}">フリーで使う</button><button class="small ghost" data-pmake="${k}">これを元に作る</button></div></div>`;}).join("")}</div></details>
   ${ruleMakeHTML()}
-  <h3>よくあるルール</h3>
-  <div class="list">${["m4f","m4g","m3f"].map(k=>{const r=RULE_PRESETS[k];return `<div class="stack item" style="cursor:default;display:grid"><div><b>${r.label}</b><br><span class="meta">${r.note}<br>${ruleNote(r)}</span></div><div class="row"><button class="small" data-suse="${k}">セットで使う</button><button class="small" data-puse="${k}">フリーで使う</button><button class="small ghost" data-pmake="${k}">これを元に作る</button></div></div>`;}).join("")}</div>
   <details><summary>言葉の説明</summary><p class="note">持ち点：最初に持つ点数。返し：計算の基準になる点数。ウマ：着順で増減する分。オカ：持ち点と返しの差の合計で、1着がもらう分。トビ賞：0点以下になった人が払う分。五捨六入：百の位が5までは切り捨て、6からは切り上げ。丸めで出た合計のずれは1着が受けます。レート：千点あたりのPで、0.5は50P、1は100P。</p></details>
   </section>
   <section class="card"><h2 id="memH">メンバー</h2>
@@ -1082,7 +1089,7 @@ function bindPlayers(){
   document.querySelectorAll("[data-pdel]").forEach(b=>b.onclick=()=>undoable("メンバーを消しました",()=>{const id=b.dataset.pdel; db.players=db.players.filter(p=>p.id!==id); if(db.settings.me===id) db.settings.me="";}));
   document.querySelectorAll("[data-me]").forEach(b=>b.onclick=()=>{db.settings.me=db.settings.me===b.dataset.me?"":b.dataset.me;save();render();});
   bindRuleMake();
-  document.querySelectorAll("[data-suse]").forEach(b=>b.onclick=()=>{tab="set";openSession=null;render();window.scrollTo(0,0);document.getElementById("newS").click();const s=document.getElementById("nPreset");s.value=b.dataset.suse;s.onchange();});
+  document.querySelectorAll("[data-suse]").forEach(b=>b.onclick=()=>{tab="set";openSession=null;render();window.scrollTo(0,0);document.getElementById("newS").click();pickPreset(b.dataset.suse);});
   document.querySelectorAll("[data-ruse]").forEach(b=>b.onclick=()=>{Object.assign(freeState().rule,ruleCopy(db.rules.find(x=>x.id===b.dataset.ruse).rule));save();tab="free";render();window.scrollTo(0,0);});
   document.querySelectorAll("[data-puse]").forEach(b=>b.onclick=()=>{const r=freeState().rule; Object.assign(r,ruleCopy({...RULE_PRESETS[b.dataset.puse],rate:r.rate,chipRate:chipFor(RULE_PRESETS[b.dataset.puse].mode,r.rate),fee:r.fee,feeTop:r.feeTop}));save();tab="free";render();window.scrollTo(0,0);});
   document.querySelectorAll("[data-rdef]").forEach(b=>b.onclick=()=>{const id=b.dataset.rdef, on=db.settings.defaultRule===id; db.settings.defaultRule=on?"":id;
@@ -1173,7 +1180,7 @@ const HOWTO=[
   ["ホーム画面に追加する","iPhone は Safari で開き、共有ボタンから「ホーム画面に追加」を選びます。Android は Chrome のメニューから追加します。一度開けば電波がなくても動きます。"],
   ["自分を選ぶ","ルール/メンバのタブで、自分の行の「自分」を押します。押すと、自分が入ったセットの収支が、セッションの合計とカレンダーと成績に入ります。"],
   ["メンバーとゲスト",`無料で登録できるメンバーは${FREE_PLAYERS}人までです。1回だけの人は、セットを始めるときにゲストを選びます。ゲストは人数に数えません。ゲスト1は別の日でも同じ1人として成績に出ます。`],
-  ["ルールを選ぶ","ルール/メンバのタブで説明を見て、「セットで使う」か「フリーで使う」を押します。よく使うルールは「ルールを作る」で四麻か三麻を選び、持ち点やウマを入れて、名前をつけて保存します。保存したルールは「直す」で変えられ、「既定にする」と最初から選ばれた状態で出ます。"]]],
+  ["ルールを選ぶ","ルール/メンバのタブで、保存したルールか「よくあるルールを見る」の中から選び、「セットで使う」か「フリーで使う」を押します。セットを始める画面でも、「よくあるルールから選ぶ」を押すと選べます。よく使うルールは「ルールを作る」で四麻か三麻を選び、持ち点やウマを入れて、名前をつけて保存します。保存したルールは「直す」で変えられ、「既定にする」と最初から選ばれた状態で出ます。"]]],
  ["記録する",[
   ["フリーの結果を出す","着順を選び、点数を入れて「記録する」を押します。四麻は 300、三麻は 30 で 30000点です。箱下は「−」です。同卓の人の名前や点数は記録しません。"],
   ["セットを始める","セットのタブの「＋ 新しく始める」で、ルールとメンバーを選んで「始める」を押します。半荘ごとに「この半荘を記録する」を押し、終わったら「このセッションを記録する」を押します。入れた内容はその場で保存されています。"],
