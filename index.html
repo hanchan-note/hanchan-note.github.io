@@ -219,6 +219,8 @@ const fmtP=v=>v===0?"±0P":(v>0?"+":"")+v.toLocaleString("ja-JP")+"P";
 const fmtPt=v=>(v>0?"+":"")+v.toFixed(1);
 const cls=v=>v>0?"plus":v<0?"minus":"";
 const pct=v=>v===null||v===undefined?"-":(v*100).toFixed(0)+"%";
+// 割合の下に回数も出す（2026-12-14 本人「成績に%もそうだけど、回数も」）。g は割合のもとにした半荘の数
+const pctN=(v,g)=>v===null||v===undefined?"-":`${pct(v)}<br><span class="pt">${Math.round(v*g)}回</span>`;
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const today=()=>new Date(Date.now()+9*3600e3).toISOString().slice(0,10);
 
@@ -372,7 +374,7 @@ const freeSel=()=>filter.kind==="set"?[]:filterFree(freeState().games,filter);
 function freeStatsCard(){
   const fs=freeSel();
   if(!fs.length) return filter.kind!=="set"&&freeState().games.length&&(filter.tags.length||filter.members.length||filter.pick.length)?`<p class="note">場所・メンバー・セッションを選んでいるので、フリーは集計に入っていません。</p>`:"";
-  const row=m=>{const x=freeSummary(fs.filter(g=>g.rule.mode===m)); return x.games?`<tr><td>${modeName(m)}</td><td class="${cls(x.total)}">${fmtP(x.total)}</td><td class="${cls(x.point)}">${fmtPt(x.point)}</td><td>${x.games}</td><td>${x.avgRank.toFixed(2)}</td><td>${pct(x.top)}</td><td>${pct(x.lastAvoid)}</td></tr>`:"";};
+  const row=m=>{const x=freeSummary(fs.filter(g=>g.rule.mode===m)); return x.games?`<tr><td>${modeName(m)}</td><td class="${cls(x.total)}">${fmtP(x.total)}</td><td class="${cls(x.point)}">${fmtPt(x.point)}</td><td>${x.games}</td><td>${x.avgRank.toFixed(2)}</td><td>${pctN(x.top,x.games)}</td><td>${pctN(x.lastAvoid,x.games)}</td></tr>`:"";};
   const rankRow=m=>{const ms=fs.filter(g=>g.rule.mode===m); return ms.length?`<tr><td>${modeName(m)}</td>${[1,2,3,4].map(k=>{if(k>m)return "<td>-</td>"; const n=ms.filter(g=>g.rank===k).length; return `<td>${n}回<br><span class="pt">${pct(n/ms.length)}</span></td>`;}).join("")}</tr>`:"";};
   return `<section class="card"><h2>フリーの成績</h2><div class="tablebox"><table><thead><tr><th>種類</th><th>収支</th><th>ポイント</th><th>半荘</th><th>平均着順</th><th>トップ率</th><th>ラス回避</th></tr></thead><tbody>${row(4)}${row(3)}</tbody></table></div>
     <h3>着順の回数</h3><div class="tablebox"><table id="fRanks"><thead><tr><th>種類</th><th>1着</th><th>2着</th><th>3着</th><th>4着</th></tr></thead><tbody>${rankRow(4)}${rankRow(3)}</tbody></table></div></section>`;
@@ -405,8 +407,8 @@ function summaryCanvas(sel){
     series.forEach(x=>{ g.strokeStyle=P(x.id).color; g.lineWidth=5; g.lineJoin="round"; g.beginPath(); x.pts.forEach((v,i)=>i?g.lineTo(X(i),Y(v)):g.moveTo(X(i),Y(v))); g.stroke(); });
     y+=chartH; }
   modes.forEach(({m,x,ids:mi})=>{ text(`着順（${modeName(m)}）`,pad,y+60,30,{bold:true});
-    y=table(y+100,[{t:"名前",x:pad,max:400},{t:"半荘",x:560,a:"right"},{t:"平均",x:700,a:"right"},{t:"トップ",x:860,a:"right"},{t:"ラス回避",x:W-pad,a:"right"}],
-      mi.map(id=>[{t:P(id).name,c:P(id).color,b:true},x[id].games,x[id].avgRank.toFixed(2),pct(x[id].top),pct(x[id].lastAvoid)])); });
+    y=table(y+100,[{t:"名前",x:pad,max:340},{t:"半荘",x:480,a:"right"},{t:"平均",x:600,a:"right"},{t:"トップ",x:810,a:"right"},{t:"ラス回避",x:W-pad,a:"right"}],
+      mi.map(id=>[{t:P(id).name,c:P(id).color,b:true},x[id].games,x[id].avgRank.toFixed(2),...[x[id].top,x[id].lastAvoid].map(v=>`${pct(v)} ${Math.round(v*x[id].spans.length)}回`)])); });
   text("半荘ノート",W-pad,c.height-44,26,{color:MUTE,align:"right"});
   return c;
 }
@@ -462,12 +464,31 @@ function viewStats(){
   ${statModes(sel).map(m=>{const ms=playerStats(sel.filter(s=>s.rule.mode===m),m), mi=Object.keys(ms).filter(id=>ms[id].games).sort((a,b)=>ms[a].avgRank-ms[b].avgRank), mn=modeName(m);
     return `<section class="card"><h2>着順（${mn}）</h2>
     <div class="tablebox"><table><thead><tr><th>名前</th><th>半荘</th><th>平均着順</th><th>トップ率</th><th>2着率</th><th>3着率</th>${m===4?"<th>連対率</th><th>ラス回避</th>":""}</tr></thead>
-    <tbody>${mi.map(id=>{const p=ms[id];return `<tr><td><span class="dot" style="background:${P(id).color}"></span>${esc(P(id).name)}</td><td>${p.games}</td><td>${p.avgRank?p.avgRank.toFixed(2):"-"}</td><td>${pct(p.top)}</td><td>${pct(p.second)}</td><td>${pct(p.third)}</td>${m===4?`<td>${pct(p.rentai)}</td><td>${pct(p.lastAvoid)}</td>`:""}</tr>`}).join("")}</tbody></table></div>
-    <div class="chartbox"><canvas id="c2-${m}" aria-label="${mn}の着順の割合"></canvas></div></section>`;}).join("")}
-  ${new Set(sel.map(s=>Number(s.rule.rate))).size>1?`<section class="card"><h2>レート収支</h2><p class="note">レートごとに分けた、それぞれの収支を表示しています。</p><div class="chartbox"><canvas id="c3" aria-label="レート収支"></canvas></div></section>`:""}
+    <tbody>${mi.map(id=>{const p=ms[id];return `<tr><td><span class="dot" style="background:${P(id).color}"></span>${esc(P(id).name)}</td><td>${p.games}</td><td>${p.avgRank?p.avgRank.toFixed(2):"-"}</td>${[p.top,p.second,p.third,...(m===4?[p.rentai,p.lastAvoid]:[])].map(v=>`<td>${pctN(v,p.spans.length)}</td>`).join("")}</tr>`}).join("")}</tbody></table></div>
+    <div class="chartbox" style="height:340px"><canvas id="c2-${m}" aria-label="${mn}の着順の割合"></canvas></div></section>`;}).join("")}
+  ${new Set(sel.map(s=>Number(s.rule.rate))).size>1?`<section class="card"><h2>レート収支</h2><p class="note">レートごとに分けた、それぞれの収支を表示しています。</p><div class="chartbox" style="height:340px"><canvas id="c3" aria-label="レート収支"></canvas></div></section>`:""}
   ` : freeSel().length?"":`<section class="card"><p>この条件に合う記録はありません。条件を外すか、セットかフリーのタブから入れてください。</p></section>`}`;
 }
 function cssv(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim();}
+// グラフに数字を直接描く（2026-12-14 本人「グラフもデータラベルを」）。線は右端に全員の最後の数字を並べ、途中の数字は4日までのときだけ、重ならない所に描く
+const inkOn=h=>{ const m=/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(h); if(!m) return "#fff"; const [r,g,b]=m.slice(1).map(x=>{const v=parseInt(x,16)/255; return v<=.04045?v/12.92:((v+.055)/1.055)**2.4;}); return .2126*r+.7152*g+.0722*b>.18?"#1d2420":"#fff"; };
+const drawLabels=(kind,text)=>({id:"hnLabels",afterDatasetsDraw(ch){
+  const g=ch.ctx, box=[], area=ch.chartArea, bg=cssv("--card")||"#fff"; g.save(); g.font=`bold 11px ${cssv("--font")}`; g.textAlign="center"; g.textBaseline="middle"; g.lineJoin="round";
+  const sets=ch.data.datasets.map((d,i)=>({d,i,el:ch.getDatasetMeta(i).data})).filter(x=>ch.isDatasetVisible(x.i));
+  if(kind==="stack") sets.forEach(({d,i,el})=>el.forEach((b,j)=>{ const h=Math.abs(b.base-b.y), t=text(i,j); if(!d.data[j]||h<11) return; g.fillStyle=inkOn(d.backgroundColor);
+    const y=(b.base+b.y)/2; if(h>=30){ g.fillText(t[0],b.x,y-7); g.fillText(t[1],b.x,y+7); } else g.fillText(g.measureText(t.join(" ")).width<=b.width-2?t.join(" "):t[0],b.x,y); }));
+  else { const put=(t,x,y,c,turn,edge=bg)=>{ const w=g.measureText(t).width+4, a=turn?[x-7,y-w/2,x+7,y+w/2]:[x-w/2,y-7,x+w/2,y+7];
+      if(a[0]<0||a[2]>ch.width||a[1]<0||a[3]>area.bottom+2||box.some(b=>a[0]<b[2]&&b[0]<a[2]&&a[1]<b[3]&&b[1]<a[3])) return false; box.push(a);
+      g.save(); g.translate(x,y); if(turn) g.rotate(-Math.PI/2); g.strokeStyle=edge; g.lineWidth=3; g.strokeText(t,0,0); g.fillStyle=c; g.fillText(t,0,0); g.restore(); return true; };
+    const n=ch.data.labels.length;
+    if(kind==="line"){ // 近い数字は上下にずらして、全員分を出す
+      const last=sets.map(({d,el})=>({t:fmtP(d.data[n-1]),c:d.borderColor,x:el[n-1].x+8,y:el[n-1].y})).sort((a,b)=>a.y-b.y);
+      last.forEach((v,k)=>{ if(k) v.y=Math.max(v.y,last[k-1].y+14); }); const over=last.length?last[last.length-1].y-area.bottom:0; if(over>0) for(let k=last.length-1,m=area.bottom;k>=0;k--){ last[k].y=Math.min(last[k].y,m); m=last[k].y-14; }
+      g.textAlign="left"; last.forEach(v=>{ g.strokeStyle=bg; g.lineWidth=3; g.strokeText(v.t,v.x,v.y); g.fillStyle=v.c; g.fillText(v.t,v.x,v.y); }); g.textAlign="center"; }
+    for(let j=kind==="line"?(n<=4?n-2:-1):n-1;j>=0;j--) sets.forEach(({d,i,el})=>{ const b=el[j]; if(!b) return; const t=fmtP(d.data[j]), w=g.measureText(t).width+4;
+      if(kind==="bar"){ const turn=w>b.width+6, s=(turn?w/2:7)+3; const k=d.data[j]<0?1:-1; put(t,b.x,b.y+k*s,d.backgroundColor,turn)||put(t,b.x,b.y-k*s,inkOn(d.backgroundColor),turn,d.backgroundColor); }
+      else { const x=Math.min(Math.max(b.x,area.left+w/2+2),ch.width-w/2); put(t,x,b.y-12,d.borderColor)||put(t,x,b.y+12,d.borderColor); } }); }
+  g.restore(); }});
 function bindStats(){
   const upd=()=>render();
   document.getElementById("ffrom").onchange=e=>{filter.from=e.target.value;upd();};
@@ -506,17 +527,17 @@ function bindStats(){
   charts.push(new Chart(document.getElementById("c1"),{type:"line",data:{labels:dates.map(d=>d.slice(5).replace("-","/")),
     datasets:ids.map(id=>{let last=0;const m=Object.fromEntries(st[id].hist.map(h=>[h.date,h.yen]));return {label:P(id).name,borderColor:P(id).color,backgroundColor:P(id).color,tension:.25,pointRadius:3,
       data:dates.map(d=>{if(d in m)last=m[d];return last;})};})},
-    options:{maintainAspectRatio:false,plugins:{legend:{position:"bottom",labels:{boxWidth:10}}},scales:{y:{ticks:{callback:v=>v.toLocaleString()+"P"}}}}}));
+    plugins:[drawLabels("line")],options:{maintainAspectRatio:false,layout:{padding:{right:ctx=>{const g=ctx.chart.ctx; g.save(); g.font=`bold 11px ${cssv("--font")}`; const w=Math.max(0,...ctx.chart.data.datasets.map(d=>g.measureText(fmtP(d.data[d.data.length-1])).width)); g.restore(); return Math.ceil(w)+12;}}},plugins:{legend:{position:"bottom",labels:{boxWidth:10}}},scales:{y:{grace:"12%",ticks:{callback:v=>v.toLocaleString()+"P"}}}}}));
   const rc=[cssv("--r1"),cssv("--r2"),cssv("--r3"),cssv("--r4")];
   statModes(sel).forEach(m=>{ const ms=playerStats(sel.filter(s=>s.rule.mode===m),m), mi=Object.keys(ms).filter(id=>ms[id].games);
     charts.push(new Chart(document.getElementById("c2-"+m),{type:"bar",data:{labels:mi.map(id=>P(id).name),
-      datasets:Array.from({length:m},(_,k)=>({label:(k+1)+"着",backgroundColor:rc[k],data:mi.map(id=>{const p=ms[id];const g=p.dist.reduce((a,b)=>a+b,0)||1;return Math.round(p.dist[k]/g*100);})}))},
-      options:{maintainAspectRatio:false,plugins:{legend:{position:"bottom",labels:{boxWidth:10}}},scales:{x:{stacked:true},y:{stacked:true,max:100,ticks:{callback:v=>v+"%"}}}}}));
+      datasets:Array.from({length:m},(_,k)=>({label:(k+1)+"着",backgroundColor:rc[k],data:mi.map(id=>{const p=ms[id];const g=p.dist.reduce((a,b)=>a+b,0)||1;return p.dist[k]/g*100;})}))},
+      plugins:[drawLabels("stack",(k,j)=>{const p=ms[mi[j]], g=p.dist.reduce((a,b)=>a+b,0)||1; return [pct(p.dist[k]/g),`${Math.round(p.dist[k]*10)/10}回`];})],options:{maintainAspectRatio:false,plugins:{legend:{position:"bottom",labels:{boxWidth:10}}},scales:{x:{stacked:true},y:{stacked:true,max:100,ticks:{callback:v=>v+"%"}}}}}));
   });
   const rates=[...new Set(sel.map(s=>Number(s.rule.rate)))].sort((a,b)=>a-b);
   if(rates.length>1) charts.push(new Chart(document.getElementById("c3"),{type:"bar",data:{labels:rates.map(r=>rateName(r)),
     datasets:ids.map(id=>({label:P(id).name,backgroundColor:P(id).color,data:rates.map(r=>{const t=playerStats(sel.filter(s=>Number(s.rule.rate)===r),n)[id];return t?t.yen:0;})}))},
-    options:{maintainAspectRatio:false,plugins:{legend:{position:"bottom",labels:{boxWidth:10}}},scales:{y:{ticks:{callback:v=>v.toLocaleString()+"P"}}}}}));
+    plugins:[drawLabels("bar")],options:{maintainAspectRatio:false,plugins:{legend:{position:"bottom",labels:{boxWidth:10}}},scales:{y:{grace:"75%",ticks:{callback:v=>v.toLocaleString()+"P"}}}}}));
 }
 
 /* --- セッション：フリーの日とセットの会を1本で見て、開いて直す --- */
@@ -1188,7 +1209,7 @@ const HOWTO=[
   ["半荘ごとのチップ","セットのチップの欄の「半荘ごとに入れる」を押すと、半荘の点数と一緒に枚数を入れる形になり、合計は自動で出ます。拡張機能です。"],
   ["成績を1枚の画像にする","成績のタブで条件を選び、「1枚の画像にまとめる」を押します。収支、ポイント、収支の動き、着順が1枚になります。拡張機能です。"],
   ["精算を LINE で送る","精算の「精算を共有」を押して、送り先に LINE のグループを選びます。名前ごとの収支と、誰が誰にいくら渡すかが文字で送られます。無料で使えます。"],
-  ["1人分の成績を LINE で送る","成績のタブで、送る人の名前を押して、送り先を選びます。収支、ポイント、平均着順、着順の割合が文字で送られます。期間などの条件を選んでいるときは、その条件の成績になります。「自分」に選んだ人には、フリーの成績も入ります。無料で使えます。"],
+  ["1人分の成績を LINE で送る","成績のタブで、送る人の名前を押して、送り先を選びます。収支、ポイント、平均着順、着順の割合と回数が文字で送られます。期間などの条件を選んでいるときは、その条件の成績になります。「自分」に選んだ人には、フリーの成績も入ります。無料で使えます。"],
   ["4人で回す三麻","三麻のルールで4人を選んで始めると、半荘ごとに「抜ける人」を押して残りの3人の点数を入れる形になります。抜ける人はアプリが順番に次の人へ移すので、違うときだけ押し直します。"],
   ["点数の入れ方","四麻は100点棒があるので100点単位で、325 で 32500点です。三麻は千点単位で、32.5 で 32500点です。"],
   ["同点のとき","セットで同じ点数の人がいると、記録のときに上位にする人を聞きます。起家に近い人を押してください。ウマ・オカを分け合う形は、「持ち点・ウマを変える」で選べます。"],

@@ -372,7 +372,7 @@ function venueHost(s){
 // LINE などへ貼る、1人分の成績の文。四麻と三麻は着順の意味が違うので分けて出す
 // conds は画面で選んでいる条件の言葉。free はフリーの半荘で、本人の分だけ渡す
 function statText(sessions,id,name,{conds=[],free=[]}={}){
-  const p=v=>v===0?"±0P":(v>0?"+":"−")+Math.abs(v).toLocaleString("ja-JP")+"P", pt=v=>(v>0?"+":v<0?"−":"±")+Math.abs(v).toFixed(1), pc=v=>(v*100).toFixed(0)+"%";
+  const p=v=>v===0?"±0P":(v>0?"+":"−")+Math.abs(v).toLocaleString("ja-JP")+"P", pt=v=>(v>0?"+":v<0?"−":"±")+Math.abs(v).toFixed(1), pc=(v,g)=>`${(v*100).toFixed(0)}%（${Math.round(v*g)}回）`;
   const day=d=>d.split("-").map(Number).join("/"), mine=sessions.filter(s=>s.members.includes(id)), all=playerStats(mine,4)[id];
   const games=all?all.games:0, dates=[...(games?mine.map(s=>s.date):[]),...free.map(g=>g.date)].sort();
   const lines=[conds.length?`${name}の成績`:`${name}の通算成績`];
@@ -381,10 +381,10 @@ function statText(sessions,id,name,{conds=[],free=[]}={}){
   if(conds.length) lines.push(`条件：${conds.join("、")}`);
   if(games) lines.push("",`【セット】${mine.filter(s=>s.games.length).length}回・${games}半荘`,`収支 ${p(all.yen)}`);
   if(games) [4,3].forEach(m=>{ const x=playerStats(mine.filter(s=>s.rule.mode===m),m)[id]; if(!x||!x.games) return;
-    lines.push("",`■${m===3?"三麻":"四麻"} ${x.games}半荘`,`ポイント ${pt(x.point)}`,`平均着順 ${x.avgRank.toFixed(2)}`,`トップ率 ${pc(x.top)}`,`2着率 ${pc(x.second)}`,`3着率 ${pc(x.third)}`);
-    if(m===4) lines.push(`4着率 ${pc(1-x.lastAvoid)}`); });
+    lines.push("",`■${m===3?"三麻":"四麻"} ${x.games}半荘`,`ポイント ${pt(x.point)}`,`平均着順 ${x.avgRank.toFixed(2)}`,`トップ率 ${pc(x.top,x.spans.length)}`,`2着率 ${pc(x.second,x.spans.length)}`,`3着率 ${pc(x.third,x.spans.length)}`);
+    if(m===4) lines.push(`4着率 ${pc(1-x.lastAvoid,x.spans.length)}`); });
   if(free.length) lines.push("",`【フリー】${free.length}半荘`,`収支 ${p(freeSummary(free).total)}`);
-  [4,3].forEach(m=>{ const g=free.filter(x=>x.rule.mode===m); if(!g.length) return; const f=freeSummary(g), r=k=>pc(g.filter(x=>x.rank===k).length/g.length);
+  [4,3].forEach(m=>{ const g=free.filter(x=>x.rule.mode===m); if(!g.length) return; const f=freeSummary(g), r=k=>pc(g.filter(x=>x.rank===k).length/g.length,g.length);
     lines.push("",`■${m===3?"三麻":"四麻"} ${g.length}半荘`,`ポイント ${pt(f.point)}`,`平均着順 ${f.avgRank.toFixed(2)}`,`トップ率 ${r(1)}`,`2着率 ${r(2)}`,`3着率 ${r(3)}`);
     if(m===4) lines.push(`4着率 ${r(4)}`); });
   return [...lines,"",STAT_LINE].join("\n");
