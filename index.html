@@ -15,18 +15,18 @@
 <style>
 /* 層：上に条件バー → 数字 → グラフ → 一覧。下に固定のタブ。雀簿寄りのくすんだ緑と丸い角 */
 :root{
-  --bg:#f3f4ee; --card:#fbfbf7; --fg:#26302a; --mute:#6c776f; --line:#dde2d6;
-  --accent:#4f6b55; --accent-weak:#e3ebe0; --plus:#2f6fb0; --minus:#c0443b; --gold:#b8892c; --gold-weak:#f5ecd7;
+  --bg:#f3f4ee; --card:#fbfbf7; --fg:#26302a; --mute:#5d6a61; --line:#dde2d6; --field-line:#859080;
+  --accent:#4f6b55; --accent-weak:#e3ebe0; --plus:#2a64a0; --minus:#b23b33; --gold:#8a6414; --gold-weak:#f5ecd7;
   --r1:#4f6b55; --r2:#86a17c; --r3:#c9b77f; --r4:#c98a7a;
   --font:"Meiryo","メイリオ","Hiragino Maru Gothic ProN","Hiragino Sans",sans-serif;
   --radius:14px;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
-  --bg:#181c19; --card:#212722; --fg:#e7ebe4; --mute:#9aa59c; --line:#3a443b;
+  --bg:#181c19; --card:#212722; --fg:#e7ebe4; --mute:#9aa59c; --line:#3a443b; --field-line:#6b7a6d;
   --accent:#8fb293; --accent-weak:#2b362d; --plus:#7fb2e8; --minus:#ec8a80; --gold:#d9b25c; --gold-weak:#3a3122;
   --r1:#8fb293; --r2:#5f7d5f; --r3:#a99a63; --r4:#a8695b; color-scheme:dark}}
 :root[data-theme="dark"]{
-  --bg:#181c19; --card:#212722; --fg:#e7ebe4; --mute:#9aa59c; --line:#3a443b;
+  --bg:#181c19; --card:#212722; --fg:#e7ebe4; --mute:#9aa59c; --line:#3a443b; --field-line:#6b7a6d;
   --accent:#8fb293; --accent-weak:#2b362d; --plus:#7fb2e8; --minus:#ec8a80; --gold:#d9b25c; --gold-weak:#3a3122;
   --r1:#8fb293; --r2:#5f7d5f; --r3:#a99a63; --r4:#a8695b; color-scheme:dark}
 *{box-sizing:border-box}
@@ -93,7 +93,7 @@ nav.tabs button{white-space:nowrap;overflow:hidden}
 .cal .m{display:flex;gap:3px}
 .cal .m i{width:6px;height:6px;background:var(--mute);display:block}.cal .m i.free{border-radius:50%}
 .cal .today{border-color:var(--accent)}.cal .sel{background:var(--accent-weak)}
-input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:6px 8px;min-width:0}
+input,select{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--field-line);border-radius:10px;padding:6px 8px;min-width:0}
 input,select,textarea{font-size:16px}
 input[type=number]{width:100%;text-align:right;font-variant-numeric:tabular-nums}
 label.f,div.f{display:grid;gap:2px;font-size:12px;color:var(--mute)}
