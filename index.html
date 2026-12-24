@@ -102,6 +102,12 @@ label.f,div.f{display:grid;gap:2px;font-size:12px;color:var(--mute)}
 .grid3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .num{font-variant-numeric:tabular-nums}
 .plus{color:var(--plus)} .minus{color:var(--minus)}
+#revBox .stack{grid-template-columns:minmax(0,1fr)}#revBox .stack>*{min-width:0}
+.revnums{display:flex;flex-wrap:wrap;gap:8px}.revnums>div{flex:1 0 110px;display:grid;align-content:start}.revnums b{font-size:24px;line-height:1.35;white-space:nowrap}.revbox>div{border:1px solid var(--line);border-radius:10px;padding:6px 10px}#revBox h3{margin-top:10px;color:var(--fg);font-weight:bold}#revBox summary{min-height:44px;align-content:center}#revBox .revyear .chip{min-height:36px;padding:0 12px;font-size:14px}#revBox .revwho{gap:6px}#revBox .revwho .chip{padding:0 12px}
+.revlist{margin:0;display:grid}.revlist>div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 12px;padding:8px 0;border-bottom:1px solid var(--line)}.revlist dt{color:var(--mute);font-size:14px}.revlist dd{margin:0 0 0 auto;text-align:right;font-weight:bold;overflow-wrap:anywhere}
+.revppl{display:grid}.revppl>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 12px;padding:8px 0;border-bottom:1px solid var(--line)}.revppl .note{grid-column:1/-1}.revname{overflow-wrap:anywhere}
+.revmonths{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:6px}.revmonths>div{display:grid;border:1px solid var(--line);border-radius:10px;padding:4px 8px;min-width:0}.revmonths b{font-size:13px;white-space:nowrap}
+.revwho .chip{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.revsw{min-height:44px}.revsw input{width:20px;height:20px}.revsend{padding-block:0;line-height:1;display:flex;justify-content:center;align-items:center;white-space:nowrap}.revsend span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .tablebox{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;font-size:14px}
 th,td{padding:6px 6px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
@@ -415,6 +421,59 @@ function summaryCanvas(sel){
 // 1人分の成績の文に書く条件。四麻と三麻は文の中で分けて出す
 const statConds=()=>[...(filter.from?[`${filter.from.replace(/-/g,"/")}から`]:[]),...(filter.to?[`${filter.to.replace(/-/g,"/")}まで`]:[]),...(filter.mode?[`${modeName(Number(filter.mode))}だけ`]:[]),...(filter.kind?[filter.kind==="set"?"セットだけ":"フリーだけ"]:[]),
   ...(filter.rates.length?[filter.rates.map(rateName).join("・")]:[]),...(filter.tags.length?[`場所 ${filter.tags.join("・")}`]:[]),...(filter.members.length?[`${filter.members.map(id=>P(id).name).join("・")}がいた回`]:[]),...(filter.pick.length?[`選んだ${filter.pick.length}回`]:[])];
+/* --- 年間ふりかえり。成績タブの条件とは別に、選んだ年の全部の記録で出す --- */
+let revYear=null, revWho="", revOpen=false, revMoney=false;
+function reviewCard(){
+  const fr=freeState().games, years=reviewYears(db.sessions,fr);
+  if(!years.length) return "";
+  if(!years.includes(revYear)) revYear=reviewStart(years,today());
+  // 閉じている間は計算しない。記録が何百回もあると、成績タブを開くたびに待たせるため
+  if(!revOpen) return `<section class="card"><details id="revBox"><summary><h2 style="display:inline">${revYear}年のふりかえり</h2></summary></details></section>`;
+  const g=yearGroup(db.sessions,revYear), ppl=g.rows.filter(x=>!GUESTS.includes(x.id)).map(x=>x.id), me=db.settings.me, name=id=>P(id).name;
+  if(ppl.includes(me)) ppl.unshift(...ppl.splice(ppl.indexOf(me),1)); // 自分を先頭に
+  if(me&&!ppl.includes(me)&&fr.some(x=>x.date.startsWith(revYear))) ppl.unshift(me);
+  const who=ppl.includes(revWho)?revWho:(!g.rows.length&&ppl.length?ppl[0]:"");
+  const chips=(key,items,now)=>items.map(([v,l])=>`<button class="chip" data-${key}="${esc(v)}" aria-pressed="${now===v}">${esc(l)}</button>`).join("");
+  const yen=v=>`<b class="num ${cls(v)}">${signP(v)}</b>`, list=xs=>`<dl class="revlist">${xs.map(([k,v])=>`<div><dt>${k}</dt><dd class="num">${esc(v)}</dd></div>`).join("")}</dl>`;
+  const cell=(k,b,s)=>`<div><span class="note">${k}</span>${b}${s?`<span class="note">${s}</span>`:""}</div>`;
+  let body;
+  if(!who&&!g.rows.length) body=`<p class="note" style="margin:0">セットの記録がありません。ルール/メンバのタブで自分の行の「自分」を押すと、フリーの1年が出ます。</p>`;
+  else if(!who){
+    const b=groupBest(g,name);
+    body=`<div class="revnums">${cell("セット",`<b class="num">${g.sessions}回</b>`,`${g.games}半荘`)}${g.busyMonth?cell("一番多く集まった月",`<b class="num">${g.busyMonth.month}月</b>`,`${g.busyMonth.n}回`):""}</div>
+    ${b.length?`<h3>${revYear}年の一番</h3>${list(b)}`:""}
+    <h3>メンバー</h3>
+    <div class="revppl">${g.rows.map(x=>`<div><span class="revname"><span class="dot" style="background:${P(x.id).color}"></span>${esc(name(x.id))}</span>${yen(x.yen)}<span class="note">${x.sessions}回・${x.games}半荘・トップ${x.tops}回</span></div>`).join("")}</div>`;
+  } else {
+    const r=yearReview(db.sessions,who,revYear,{free:who===me?fr:[]}), b=r.sessions?reviewBest(r,name):[];
+    body=`${r.sessions?`<div class="revnums">${cell("収支",yen(r.yen),`プラスで終えた回 ${r.plusSessions}回`)}${cell("セット",`<b class="num">${r.sessions}回</b>`,`${r.games}半荘`)}</div>
+    ${b.length?`<h3>${revYear}年の記録</h3>${list(b)}`:""}
+    ${r.modes.length?`<h3>平均着順</h3><div class="revnums revbox">${r.modes.map(m=>cell(`${modeName(m.mode)} ${m.games}半荘`,`<b class="num">${m.avgRank.toFixed(2)}</b>`,`トップ${m.tops}回（${pct(m.top)}）`)).join("")}</div>`:""}
+    ${r.months.length>1?`<h3>月ごとの収支</h3><div class="revmonths">${r.months.map(m=>`<div><span class="note">${m.month}月</span>${yen(m.yen)}</div>`).join("")}</div>`:""}`:""}
+    ${r.free?`<h3>フリー</h3><div class="revnums">${cell("半荘",`<b class="num">${r.free.games}</b>`,r.free.modes.map(m=>`${modeName(m.mode)} 平均着順${m.avgRank.toFixed(2)}`).join("<br>"))}${cell("収支",yen(r.free.total),"")}</div>`:""}`;
+  }
+  const eve=db.sessions.some(s=>s.date===`${revYear}-12-31`&&s.games.length);
+  return `<section class="card"><details id="revBox" open><summary><h2 style="display:inline">${revYear}年のふりかえり</h2></summary>
+    <div class="stack" style="margin-top:10px">
+    <p class="note" style="margin:0">上の条件とは別に、選んだ年の記録を全部まとめます。${me&&fr.some(x=>x.date.startsWith(revYear))?"フリーは、自分を選んだときだけ出ます。":""}${eve?"大みそかに始めたセットは、年が明けてから打った半荘も、始めた年に入ります。":""}</p>
+    ${years.length>1?`<div class="row revyear" role="group" aria-label="年">${chips("revyear",years.map(y=>[y,y+"年"]),revYear)}</div>`:""}
+    <div class="row revwho" role="group" aria-label="だれの1年か">${chips("revwho",[...(g.rows.length?[["","全員"]]:[]),...ppl.map(id=>[id,name(id)])],who)}</div>
+    ${body}
+    ${who||g.rows.length?`<label class="row revsw"><input type="checkbox" id="revMoney" ${revMoney?"checked":""}> 送る文に収支を入れる</label>
+    <button class="primary wide revsend" id="revSend"><span>${who?esc(name(who)):"全員"}</span><b>の1年を送る</b></button>`:""}<textarea id="revText" aria-label="送るふりかえりの文" readonly hidden rows="12"></textarea>
+    </div></details></section>`;
+}
+function bindReview(){
+  const box=document.getElementById("revBox"); if(!box) return;
+  box.ontoggle=()=>{ if(box.open!==revOpen){ revOpen=box.open; render(); } };
+  if(!revOpen) return;
+  document.querySelectorAll("[data-revyear]").forEach(b=>b.onclick=()=>{revYear=b.dataset.revyear;render();});
+  document.querySelectorAll("[data-revwho]").forEach(b=>b.onclick=()=>{revWho=b.dataset.revwho;render();});
+  if(!document.getElementById("revSend")) return;
+  document.getElementById("revMoney").onchange=e=>{revMoney=e.target.checked;};
+  document.getElementById("revSend").onclick=()=>{ const on=document.querySelector('[data-revwho][aria-pressed="true"]'), who=on?on.dataset.revwho:"", name=id=>P(id).name;
+    shareText(who?yearText(yearReview(db.sessions,who,revYear,{free:who===db.settings.me?freeState().games:[]}),name(who),{names:name,money:revMoney}):yearGroupText(yearGroup(db.sessions,revYear),name,{money:revMoney}),"revText","ふりかえり"); };
+}
 function viewStats(){
   // 拡張が切れた端末で保存した条件を押しても、絞りは無料の分だけにする。表とグラフで数字をそろえる
   if(!unlocked()) filter=basicFilter(filter);
@@ -447,6 +506,7 @@ function viewStats(){
     <div id="saveBox" hidden class="row"><input id="saveName" placeholder="例：三麻・今年"><button class="small primary" id="saveOk">保存</button></div>
     <div id="saveLock" hidden class="row"><span class="note">条件の保存は拡張機能です。設定のタブで解放コードを入れると使えます。</span><button class="small" id="toSettings">設定へ</button></div>
   </section>
+  ${reviewCard()}
   ${freeStatsCard()}
   ${ids.length? `
   <section class="card" aria-labelledby="sh">
@@ -490,6 +550,7 @@ const drawLabels=(kind,text)=>({id:"hnLabels",afterDatasetsDraw(ch){
       else { const x=Math.min(Math.max(b.x,area.left+w/2+2),ch.width-w/2); put(t,x,b.y-12,d.borderColor)||put(t,x,b.y+12,d.borderColor); } }); }
   g.restore(); }});
 function bindStats(){
+  bindReview();
   const upd=()=>render();
   document.getElementById("ffrom").onchange=e=>{filter.from=e.target.value;upd();};
   document.getElementById("fto").onchange=e=>{filter.to=e.target.value;upd();};
@@ -1204,6 +1265,7 @@ const HOWTO=[
   ["ルールを選ぶ","ルール/メンバのタブで、保存したルールか「よくあるルールを見る」の中から選び、「セットで使う」か「フリーで使う」を押します。セットを始める画面でも、「よくあるルールから選ぶ」を押すと選べます。よく使うルールは「ルールを作る」で四麻か三麻を選び、持ち点やウマを入れて、名前をつけて保存します。保存したルールは「直す」で変えられ、「既定にする」と最初から選ばれた状態で出ます。"]]],
  ["記録する",[
   ["フリーの結果を出す","着順を選び、点数を入れて「記録する」を押します。四麻は 300、三麻は 30 で 30000点です。箱下は「−」です。同卓の人の名前や点数は記録しません。"],
+  ["1年のふりかえりを送る","成績のタブの「◯年のふりかえり」を開き、人を選んで、下の「◯◯の1年を送る」を押します。「全員」を選ぶと、みんなのセットの1年をまとめて送れます。収支も送りたいときは「送る文に収支を入れる」に印を付けます。フリーは、自分の1年にだけ入ります。"],
   ["セットを始める","セットのタブの「＋ 新しく始める」で、ルールとメンバーを選んで「始める」を押します。半荘ごとに「この半荘を記録する」を押し、終わったら「このセッションを記録する」を押します。入れた内容はその場で保存されています。"],
   ["別の端末の記録を足す","ほかの人のスマホで記録した分を、自分のスマホの記録に足します。たとえば、途中から別の人のスマホで記録した日も、1つの成績にまとめられます。もう一方の端末でバックアップを保存し、設定の「バックアップから戻す」でそのファイルを選んで「いまの記録に足す」を押します。拡張機能です。同じ人は名前で見分けるので、名前が違う人は別の人として増えます。そのときは記録をまとめる機能で1人にします。"],
   ["半荘ごとのチップ","セットのチップの欄の「半荘ごとに入れる」を押すと、半荘の点数と一緒に枚数を入れる形になり、合計は自動で出ます。拡張機能です。"],

@@ -532,4 +532,108 @@ function backupDue(d){
   return gameCount(d)-Math.max(Number(d.settings.backupGames||0),Number(d.settings.nudgeSkip||0)) >= every;
 }
 
-if(typeof module!=="undefined") module.exports={codeNumber,APP_LINE,STAT_LINE,statText,STOPPED_CODES,settlePay,venuePayer,venueHost,settleUnit,venueTotal,roundHolder,basicFilter,mergeBackup,syncGameChips,startGameChips,stopGameChips,settleText,rankDist,outOf,nextOut,TRIAL_DAYS,canTrial,startTrial,swapPlayer,mergePlayer,parseUma,umaHelp,hasSample,clearSample,parseSigned,parseScore,scoreText,freeResult,scoreGame,roundKeepTotal,extraGap,chipGap,sessionTotals,settle,filterSessions,playerStats,toCSV,RULE_PRESETS,verifyCode,isUnlocked,CODE_EPOCH,isBackup,gameCount,nextSnaps,unsavedGames,backupDue,ruleNote,tieGroups,venueShares,venueFlips,impossibleScore,scoreUnit,roundScore,playersByRecent,FREE_PLAYERS,canAddPlayer,GUESTS,ensureGuest,freeSummary,freeDays,filterFree,chipFor,quickTable,backupSummary,logEntries,logTotals,dayMap,monthGrid,shiftMonth};
+
+// 年間ふりかえり。今ある集計を並べるだけで、収支・ポイントの計算は sessionTotals・playerStats・freeSummary のまま
+// 一番大きいものを1つ返す。同じ値が2つ以上あれば、どれとも言えないので null
+function topOne(xs,key){ if(!xs.length) return null; const hi=Math.max(...xs.map(x=>x[key])), at=xs.filter(x=>x[key]===hi); return at.length===1?at[0]:null; }
+// その年に、計算に入る半荘があるセッションだけ。始めただけの回や、点数の合計がずれた半荘しか無い回は入れない
+const yearOf=x=>x.date.slice(0,4), byDate=(a,b)=>a.date.localeCompare(b.date);
+// セットの日付は始めた日なので、12/31 に始めて 1/1 に終わった回は、まるごと始めた年に入る
+function reviewSets(sessions,year){ return sessions.filter(s=>yearOf(s)===String(year)).sort(byDate).map(s=>{ const t=sessionTotals(s); return {s,t,games:Object.values(t).reduce((a,v)=>a+v.spans.length,0)/s.rule.mode}; }).filter(x=>x.games); }
+function reviewYears(sessions,free=[]){
+  const ys=new Set(free.map(yearOf));
+  sessions.forEach(s=>{ const y=yearOf(s); if(!ys.has(y)&&Object.values(sessionTotals(s)).some(v=>v.games)) ys.add(y); });
+  return [...ys].sort().reverse();
+}
+// 最初に開く年。1月のうちは、終わったばかりの去年を先に見せる
+function reviewStart(years,today){ const y=Number(today.slice(0,4)), jan=today.slice(5,7)==="01"; return [jan?y-1:y,y].map(String).find(v=>years.includes(v))||years[0]||null; }
+// 条件に合う半荘が続いた最長。同じ長さなら先のほう
+function longest(spans,ok){ let run=0,from="",hi=null; spans.forEach(x=>{ if(!ok(x)){ run=0; return; } if(!run) from=x.date; run++; if(!hi||run>hi.n) hi={n:run,from,to:x.date}; }); return hi; }
+const isTop=x=>x.best===1, noLast=x=>x.worst<x.n;
+function yearReview(sessions,id,year,{free=[],sets=reviewSets(sessions,year)}={}){
+  // 4人で回す三麻などで1半荘も打たなかった回も、場代とチップがあるので入れる。収支の合計を今の集計とそろえるため
+  const per=sets.map(x=>({s:x.s,t:x.t[id]})).filter(x=>x.t), fr=free.filter(g=>yearOf(g)===String(year));
+  const r={year:String(year),sessions:per.length,games:0,yen:0,plusSessions:0,best:null,worst:null,topStreak:null,noLastStreak:null,mate:null,modes:[],months:[],bestMonth:null,free:null,first:null,last:null};
+  const dates=[...per.map(x=>x.s.date),...fr.map(g=>g.date)].sort();
+  if(dates.length){ r.first=dates[0]; r.last=dates[dates.length-1]; }
+  if(fr.length) r.free={...freeSummary(fr),modes:[4,3].map(m=>({mode:m,...freeSummary(fr.filter(g=>g.rule.mode===m))})).filter(x=>x.games)};
+  if(!per.length) return r;
+  r.games=per.reduce((a,x)=>a+x.t.games,0); r.yen=per.reduce((a,x)=>a+x.t.yen,0); r.plusSessions=per.filter(x=>x.t.yen>0).length;
+  // 同じ収支なら先の回を出す
+  per.forEach(x=>{ if(!r.best||x.t.yen>r.best.yen) r.best={date:x.s.date,yen:x.t.yen}; if(!r.worst||x.t.yen<r.worst.yen) r.worst={date:x.s.date,yen:x.t.yen}; });
+  // 同着のトップもトップに数える（playerStats のトップ率と同じ）。ラスは、その人の最低の順位が最下位のとき
+  const spans=per.flatMap(x=>x.t.spans.map(sp=>({...sp,date:x.s.date})));
+  r.topStreak=longest(spans,isTop); r.noLastStreak=longest(spans,noLast);
+  // 一番多く同卓した人。ゲストは数えない。同じ回数の人が2人以上なら出さない（いつも同じ面子の会では全員が並ぶため）
+  const mates={};
+  per.forEach(x=>x.s.members.forEach(o=>{ if(o!==id&&!GUESTS.includes(o)) mates[o]=(mates[o]||0)+1; }));
+  r.mate=topOne(Object.entries(mates).map(([o,n])=>({id:o,n})),"n");
+  r.modes=[4,3].map(m=>{ const xs=per.filter(x=>x.s.rule.mode===m), ranks=xs.flatMap(x=>x.t.ranks), tops=xs.flatMap(x=>x.t.spans).filter(isTop).length;
+    return ranks.length?{mode:m,games:ranks.length,avgRank:ranks.reduce((a,b)=>a+b,0)/ranks.length,top:tops/ranks.length,tops}:null; }).filter(Boolean);
+  const mo={}; per.forEach(x=>{ const k=Number(x.s.date.slice(5,7)); mo[k]=(mo[k]||0)+x.t.yen; });
+  r.months=Object.keys(mo).map(Number).sort((a,b)=>a-b).map(m=>({month:m,yen:mo[m]}));
+  if(r.months.length>1) r.bestMonth=topOne(r.months,"yen");
+  return r;
+}
+// メンバー全員の1年。収支の順に並べる。best は、1人に決まった記録だけ
+function yearGroup(sessions,year){
+  const sets=reviewSets(sessions,year), cnt={};
+  sets.forEach(x=>{ const k=Number(x.s.date.slice(5,7)); cnt[k]=(cnt[k]||0)+1; });
+  const ids=[...new Set(sets.flatMap(x=>x.s.members))];
+  const rows=ids.map(id=>{ const r=yearReview(sessions,id,year,{sets});
+    return {id,yen:r.yen,games:r.games,sessions:r.sessions,tops:r.modes.reduce((a,m)=>a+m.tops,0),day:r.best.yen,dayAt:r.best.date,run:r.topStreak?r.topStreak.n:0,safe:r.noLastStreak?r.noLastStreak.n:0}; }).sort((a,b)=>b.yen-a.yen);
+  // ゲストは毎回別の人かもしれないので、ゲストが一番の記録は出さない
+  const top=(key,min)=>{ const x=topOne(rows,key); return x&&x[key]>=min&&!GUESTS.includes(x.id)?x:null; };
+  return {year:String(year),sessions:sets.length,games:sets.reduce((a,x)=>a+x.games,0),first:sets.length?sets[0].s.date:null,last:sets.length?sets[sets.length-1].s.date:null,
+    busyMonth:Object.keys(cnt).length>1?topOne(Object.entries(cnt).map(([m,n])=>({month:Number(m),n})),"n"):null,rows,
+    best:{tops:top("tops",1),day:top("day",1),run:top("run",3),safe:top("safe",3)}};
+}
+const REVIEW_LINE="このふりかえりは、無料のアプリ「半荘ノート」で出しました https://hanchan-note.github.io/";
+const signP=v=>v===0?"±0P":(v>0?"+":"−")+Math.abs(v).toLocaleString("ja-JP")+"P";
+const mdOf=d=>d.slice(5).split("-").map(Number).join("/");
+const spanOf=(a,b)=>a===b?mdOf(a):`${mdOf(a)}〜${mdOf(b)}`;
+// 1人分の記録。画面と文で同じ物を使う。よかった回・月は、プラスのときだけ出す。money が false なら収支にかかわる記録を出さない
+function reviewBest(r,name,money=true){
+  const L=[], run=x=>`最長${x.n}半荘（${spanOf(x.from,x.to)}）`;
+  if(money&&r.sessions>1&&r.best.yen>0) L.push(["収支が一番よかった回",`${mdOf(r.best.date)} ${signP(r.best.yen)}`]);
+  if(money&&r.bestMonth&&r.bestMonth.yen>0) L.push(["収支が一番よかった月",`${r.bestMonth.month}月 ${signP(r.bestMonth.yen)}`]);
+  if(r.topStreak&&r.topStreak.n>2) L.push(["連続トップ",run(r.topStreak)]);
+  if(r.noLastStreak&&r.noLastStreak.n>2) L.push(["連続ラス回避",run(r.noLastStreak)]);
+  if(r.mate) L.push(["一番多く一緒に打った人",`${name(r.mate.id)}（${r.mate.n}回）`]);
+  return L;
+}
+const modeLine=(m,tops)=>`${m.mode===3?"三麻":"四麻"} ${m.games}半荘${tops?`・トップ${tops}回`:""}・平均着順${m.avgRank.toFixed(2)}`;
+// LINE などへ貼る、1人分の1年の文。収支は、頼まれたときだけ最後に入れる
+function yearText(r,name,{names=()=>"",money=false}={}){
+  const L=[`${name}の${r.year}年`];
+  if(!r.first) return [...L,"この年の記録はありません","",REVIEW_LINE].join("\n");
+  L.push(spanOf(r.first,r.last));
+  if(r.sessions){
+    L.push("",`セット ${r.sessions}回・${r.games}半荘`,...r.modes.map(m=>modeLine(m,m.tops)));
+    const b=reviewBest(r,names,money); if(b.length) L.push("",`【${r.year}年の記録】`,...b.map(([k,v])=>`${k} ${v}`));
+  }
+  if(r.free) L.push("",`フリー ${r.free.games}半荘`,...r.free.modes.map(m=>modeLine(m)));
+  if(money){ const y=[...(r.sessions?[`セット ${signP(r.yen)}`]:[]),...(r.free?[`フリー ${signP(r.free.total)}`]:[])]; L.push("","【収支】",...y); }
+  return [...L,"",REVIEW_LINE].join("\n");
+}
+// 全員の中で一番の記録。画面と文で同じ物を使う
+function groupBest(g,name,money=true){
+  const b=g.best, L=[];
+  if(money&&b.tops) L.push(["トップの回数",`${name(b.tops.id)} ${b.tops.tops}回`]);
+  if(money&&b.day) L.push(["収支が一番よかった回",`${name(b.day.id)} ${signP(b.day.day)}（${mdOf(b.day.dayAt)}）`]);
+  if(b.run) L.push(["連続トップ",`${name(b.run.id)} ${b.run.run}半荘`]);
+  if(b.safe) L.push(["連続ラス回避",`${name(b.safe.id)} ${b.safe.safe}半荘`]);
+  return L;
+}
+// LINE などへ貼る、メンバー全員の1年の文。収支を入れないときは、代わりにトップの回数を並べる
+function yearGroupText(g,name,{money=false}={}){
+  const L=[`みんなの${g.year}年`];
+  if(!g.rows.length) return [...L,"この年の記録はありません","",REVIEW_LINE].join("\n");
+  L.push(spanOf(g.first,g.last),"",`セット ${g.sessions}回・${g.games}半荘`);
+  if(g.busyMonth) L.push(`一番多く集まった月 ${g.busyMonth.month}月（${g.busyMonth.n}回）`);
+  if(!money) L.push("","【トップの回数】",...g.rows.filter(x=>x.games).sort((a,b)=>b.tops-a.tops).map(x=>`${name(x.id)} ${x.tops}回（${x.games}半荘）`));
+  const b=groupBest(g,name,money); if(b.length) L.push("",`【${g.year}年の一番】`,...b.map(([k,v])=>`${k} ${v}`));
+  if(money) L.push("","【収支】",...g.rows.map(x=>`${name(x.id)} ${signP(x.yen)}`));
+  return [...L,"",REVIEW_LINE].join("\n");
+}
+if(typeof module!=="undefined") module.exports={reviewYears,reviewStart,yearReview,yearGroup,reviewBest,groupBest,yearText,yearGroupText,REVIEW_LINE,signP,codeNumber,APP_LINE,STAT_LINE,statText,STOPPED_CODES,settlePay,venuePayer,venueHost,settleUnit,venueTotal,roundHolder,basicFilter,mergeBackup,syncGameChips,startGameChips,stopGameChips,settleText,rankDist,outOf,nextOut,TRIAL_DAYS,canTrial,startTrial,swapPlayer,mergePlayer,parseUma,umaHelp,hasSample,clearSample,parseSigned,parseScore,scoreText,freeResult,scoreGame,roundKeepTotal,extraGap,chipGap,sessionTotals,settle,filterSessions,playerStats,toCSV,RULE_PRESETS,verifyCode,isUnlocked,CODE_EPOCH,isBackup,gameCount,nextSnaps,unsavedGames,backupDue,ruleNote,tieGroups,venueShares,venueFlips,impossibleScore,scoreUnit,roundScore,playersByRecent,FREE_PLAYERS,canAddPlayer,GUESTS,ensureGuest,freeSummary,freeDays,filterFree,chipFor,quickTable,backupSummary,logEntries,logTotals,dayMap,monthGrid,shiftMonth};
