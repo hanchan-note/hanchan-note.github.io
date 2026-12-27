@@ -144,6 +144,7 @@ function swapPlayer(s,from,to){
   if(s.chips) s.chips=rekey(s.chips);
   if(s.chipBase) s.chipBase=rekey(s.chipBase);
   (s.extras||[]).forEach(x=>{ if(x.counts) x.counts=rekey(x.counts); });
+  if(s.venue) ['host','payer'].forEach(k=>{ if(s.venue[k]===from) s.venue[k]=to; });
   return true;
 }
 // 半荘ごとのチップ。合計は s.chips のまま持ち、始める前の枚数は chipBase に残して足す
@@ -153,10 +154,26 @@ function syncGameChips(s){
 }
 function startGameChips(s){ s.chipByGame=true; s.chipBase={...(s.chips||{})}; syncGameChips(s); }
 function stopGameChips(s){ syncGameChips(s); delete s.chipByGame; delete s.chipBase; (s.games||[]).forEach(g=>{ delete g.chips; }); }
+// バックアップを戻すときの解放。期限の長い方（期限なしが一番長い）を残し、試用の印も同じ方から取る
+function mergeUnlock(cur,file){
+  const c=cur||{}, f=file||{}, len=s=>!s.unlocked?-1:s.unlockUntil||Infinity;
+  const k=len(c)>=len(f)?c:f, out={unlocked:!!k.unlocked,unlockUntil:k.unlockUntil};
+  out.trial=k.trial; out.trialUsed=c.trialUsed||f.trialUsed;
+  return out;
+}
+// 同じ回を、半荘の多い方に入れ替えてよいか。いまの半荘が全部相手にも同じ順で入っていて、チップ・場代・その他の項目も失わないときだけ
+function canExtend(a,b){
+  const flat=o=>JSON.stringify(Object.entries(o||{}).filter(([,v])=>Number(v)).map(([k,v])=>[k,Number(v)]).sort()), none="[]";
+  const keeps=(x,y)=>flat(x)===none||flat(x)===flat(y);
+  const ex=s=>Object.fromEntries((s.extras||[]).flatMap(e=>Object.entries(e.counts||{}).map(([k,v])=>[`${e.name}|${k}`,v])));
+  const raw=o=>JSON.stringify(Object.entries(o).map(([k,v])=>[k,Number(v)]).sort());
+  return a.games.every((g,i)=>raw(g.scores)===raw(b.games[i].scores)&&keeps(g.chips,b.games[i].chips))&&keeps(a.chips,b.chips)&&keeps(ex(a),ex(b))
+    &&(!Number((a.venue||{}).amount||0)||JSON.stringify(a.venue)===JSON.stringify(b.venue));
+}
 // 別の端末の記録を足す。同じ人は名前で見分ける。同じ回は id か中身で見分け、二重に入れない
-// 同じ id の回は半荘が多い方を残す。フリーは端末の持ち主の成績なので opt.free のときだけ足す
+// 同じ id の回は半荘が多い方を残す。ただし、いまの記録が消えるときは入れ替えず、differ で数える。フリーは端末の持ち主の成績なので opt.free のときだけ足す
 function mergeBackup(d,o,opt={}){
-  const out={sets:0,updated:0,same:0,players:0,free:0,rules:0}, map={}, taken=new Set();
+  const out={sets:0,updated:0,differ:0,same:0,players:0,free:0,rules:0}, map={}, taken=new Set();
   const theirs=(o.sessions||[]).filter(s=>!s.sample), used=new Set(theirs.flatMap(s=>s.members));
   (o.players||[]).filter(p=>used.has(p.id)&&d.players.some(x=>x.id===p.id)).forEach(p=>{ map[p.id]=p.id; taken.add(p.id); });
   (o.players||[]).filter(p=>used.has(p.id)&&!map[p.id]).forEach(p=>{
@@ -170,11 +187,12 @@ function mergeBackup(d,o,opt={}){
     s.members=s.members.map(to); s.chips=rekey(s.chips)||{}; if(s.chipBase) s.chipBase=rekey(s.chipBase);
     s.games.forEach(g=>{ g.scores=rekey(g.scores); if(g.chips) g.chips=rekey(g.chips); if(g.order) g.order=g.order.map(to); if(g.tobiBy) g.tobiBy=to(g.tobiBy); });
     (s.extras||[]).forEach(e=>{ e.counts=rekey(e.counts)||{}; });
+    if(s.venue) ['host','payer'].forEach(k=>{ if(s.venue[k]) s.venue[k]=to(s.venue[k]); });
     return s; };
   const key=s=>`${s.date}|${s.members.slice().sort()}|${s.games.map(g=>JSON.stringify(Object.entries(g.scores).sort()))}`;
   const seen=new Set(d.sessions.map(key));
   theirs.forEach(x=>{ const s=mapped(x), i=d.sessions.findIndex(y=>y.id===s.id);
-    if(i>=0){ if(s.games.length>d.sessions[i].games.length){ d.sessions[i]=s; out.updated++; } else out.same++; return; }
+    if(i>=0){ if(s.games.length<=d.sessions[i].games.length) out.same++; else if(canExtend(d.sessions[i],s)){ d.sessions[i]=s; out.updated++; } else out.differ++; return; }
     if(seen.has(key(s))){ out.same++; return; }
     d.sessions.push(s); seen.add(key(s)); out.sets++; });
   if(opt.free&&o.free&&d.free) (o.free.games||[]).forEach(g=>{ if(!d.free.games.some(x=>x.id===g.id)){ d.free.games.push(JSON.parse(JSON.stringify(g))); out.free++; } });
@@ -374,12 +392,14 @@ function venueHost(s){
 function statText(sessions,id,name,{conds=[],free=[]}={}){
   const p=v=>v===0?"±0P":(v>0?"+":"−")+Math.abs(v).toLocaleString("ja-JP")+"P", pt=v=>(v>0?"+":v<0?"−":"±")+Math.abs(v).toFixed(1), pc=(v,g)=>`${(v*100).toFixed(0)}%（${Math.round(v*g)}回）`;
   const day=d=>d.split("-").map(Number).join("/"), mine=sessions.filter(s=>s.members.includes(id)), all=playerStats(mine,4)[id];
-  const games=all?all.games:0, dates=[...(games?mine.map(s=>s.date):[]),...free.map(g=>g.date)].sort();
+  // 回数と期間は、集計に入る半荘が1つでもある回だけで数える（年のふりかえりと同じ）
+  const done=mine.filter(s=>{ const t=sessionTotals(s); return s.members.some(m=>t[m].games); });
+  const games=all?all.games:0, dates=[...done.map(s=>s.date),...free.map(g=>g.date)].sort();
   const lines=[conds.length?`${name}の成績`:`${name}の通算成績`];
   if(!dates.length) return [...lines,"記録はまだありません","",STAT_LINE].join("\n");
   lines.push(dates[0]===dates[dates.length-1]?day(dates[0]):`${day(dates[0])}〜${day(dates[dates.length-1])}`);
   if(conds.length) lines.push(`条件：${conds.join("、")}`);
-  if(games) lines.push("",`【セット】${mine.filter(s=>s.games.length).length}回・${games}半荘`,`収支 ${p(all.yen)}`);
+  if(games) lines.push("",`【セット】${done.length}回・${games}半荘`,`収支 ${p(all.yen)}`);
   if(games) [4,3].forEach(m=>{ const x=playerStats(mine.filter(s=>s.rule.mode===m),m)[id]; if(!x||!x.games) return;
     lines.push("",`■${m===3?"三麻":"四麻"} ${x.games}半荘`,`ポイント ${pt(x.point)}`,`平均着順 ${x.avgRank.toFixed(2)}`,`トップ率 ${pc(x.top,x.spans.length)}`,`2着率 ${pc(x.second,x.spans.length)}`,`3着率 ${pc(x.third,x.spans.length)}`);
     if(m===4) lines.push(`4着率 ${pc(1-x.lastAvoid,x.spans.length)}`); });
@@ -636,4 +656,4 @@ function yearGroupText(g,name,{money=false}={}){
   if(money) L.push("","【収支】",...g.rows.map(x=>`${name(x.id)} ${signP(x.yen)}`));
   return [...L,"",REVIEW_LINE].join("\n");
 }
-if(typeof module!=="undefined") module.exports={reviewYears,reviewStart,yearReview,yearGroup,reviewBest,groupBest,yearText,yearGroupText,REVIEW_LINE,signP,codeNumber,APP_LINE,STAT_LINE,statText,STOPPED_CODES,settlePay,venuePayer,venueHost,settleUnit,venueTotal,roundHolder,basicFilter,mergeBackup,syncGameChips,startGameChips,stopGameChips,settleText,rankDist,outOf,nextOut,TRIAL_DAYS,canTrial,startTrial,swapPlayer,mergePlayer,parseUma,umaHelp,hasSample,clearSample,parseSigned,parseScore,scoreText,freeResult,scoreGame,roundKeepTotal,extraGap,chipGap,sessionTotals,settle,filterSessions,playerStats,toCSV,RULE_PRESETS,verifyCode,isUnlocked,CODE_EPOCH,isBackup,gameCount,nextSnaps,unsavedGames,backupDue,ruleNote,tieGroups,venueShares,venueFlips,impossibleScore,scoreUnit,roundScore,playersByRecent,FREE_PLAYERS,canAddPlayer,GUESTS,ensureGuest,freeSummary,freeDays,filterFree,chipFor,quickTable,backupSummary,logEntries,logTotals,dayMap,monthGrid,shiftMonth};
+if(typeof module!=="undefined") module.exports={mergeUnlock,canExtend,reviewYears,reviewStart,yearReview,yearGroup,reviewBest,groupBest,yearText,yearGroupText,REVIEW_LINE,signP,codeNumber,APP_LINE,STAT_LINE,statText,STOPPED_CODES,settlePay,venuePayer,venueHost,settleUnit,venueTotal,roundHolder,basicFilter,mergeBackup,syncGameChips,startGameChips,stopGameChips,settleText,rankDist,outOf,nextOut,TRIAL_DAYS,canTrial,startTrial,swapPlayer,mergePlayer,parseUma,umaHelp,hasSample,clearSample,parseSigned,parseScore,scoreText,freeResult,scoreGame,roundKeepTotal,extraGap,chipGap,sessionTotals,settle,filterSessions,playerStats,toCSV,RULE_PRESETS,verifyCode,isUnlocked,CODE_EPOCH,isBackup,gameCount,nextSnaps,unsavedGames,backupDue,ruleNote,tieGroups,venueShares,venueFlips,impossibleScore,scoreUnit,roundScore,playersByRecent,FREE_PLAYERS,canAddPlayer,GUESTS,ensureGuest,freeSummary,freeDays,filterFree,chipFor,quickTable,backupSummary,logEntries,logTotals,dayMap,monthGrid,shiftMonth};

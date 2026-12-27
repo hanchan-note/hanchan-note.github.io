@@ -1338,12 +1338,12 @@ function bindRestore(){
     openSession=null; undo=null; save(); await saveQueue;
     let back=null; try{ back=idb?await idbDo("readonly",s=>s.get("db")):JSON.parse(localStorage.getItem(KEY)); }catch(e){}
     const same=back&&back.sessions.length===want;
-    restoreMsg=same?`足しました。セット${r.sets}回${r.updated?`、半荘が増えた回${r.updated}回`:""}${r.free?`、フリー${r.free}半荘`:""}${r.players?`、メンバー${r.players}人`:""}${r.rules?`、ルール${r.rules}個`:""}。同じだった回${r.same}回は足していません。`:"足しましたが、確かめの読み直しで違いが出ました。自動の控えから戻してやり直してください。";
+    restoreMsg=same?`足しました。セット${r.sets}回${r.updated?`、半荘が増えた回${r.updated}回`:""}${r.free?`、フリー${r.free}半荘`:""}${r.players?`、メンバー${r.players}人`:""}${r.rules?`、ルール${r.rules}個`:""}。同じだった回${r.same}回は足していません。${r.differ?`中身が違う回が${r.differ}回あり、いまの記録のまま残しました。`:""}`:"足しましたが、確かめの読み直しで違いが出ました。自動の控えから戻してやり直してください。";
     render(); window.scrollTo(0,0); toast(same?"足しました":"確かめで違いが出ました"); };
   document.getElementById("rsYes").onclick=async()=>{ if(!pending) return;
     const want=backupSummary(pending).code;
     takeSnap(true);
-    db={...pending,saved:pending.saved||[],rules:pending.rules||[],sample:false,settings:{...pending.settings,backupAt:Math.max(pending.settings?.backupAt||0,db.settings.backupAt||0),unlocked:unlocked()||!!(pending.settings&&pending.settings.unlocked),unlockUntil:unlocked()?db.settings.unlockUntil:pending.settings&&pending.settings.unlockUntil,noticeDone:true}};
+    db={...pending,saved:pending.saved||[],rules:pending.rules||[],sample:false,settings:{...pending.settings,backupAt:Math.max(pending.settings?.backupAt||0,db.settings.backupAt||0),...mergeUnlock(db.settings,pending.settings),noticeDone:true}};
     openSession=null; undo=null; save(); await saveQueue;
     let back=null; try{ back=idb?await idbDo("readonly",s=>s.get("db")):JSON.parse(localStorage.getItem(KEY)); }catch(e){}
     const same=back&&backupSummary(back).code===want;
