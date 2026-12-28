@@ -167,9 +167,9 @@ details summary{cursor:pointer;color:var(--accent)}
 <script>
 const ADS_ON=false; // 広告を出すときだけ true。中身は frame.html
 /* ===== 保存（この端末の中だけ） ===== */
-const KEY="jakuroku-v1";
+const KEY="jakuroku-v1", MARK="hanchan-idb-only"; // MARK は、localStorage に入りきらず IndexedDB にだけある記録の時刻
 const uid=()=>Math.random().toString(36).slice(2,9);
-let db, idb=null, saveBroken=false;
+let db, idb=null, saveBroken=false, loadFailed=false;
 function sample(){
   const P=[["りょう","#4f6b55"],["しょう","#2f6fb0"],["なおき","#c0443b"],["ゆう","#b8892c"]].map(([name,color])=>({id:uid(),name,color,sample:true}));
   const [a,b,c,d]=P.map(p=>p.id);
@@ -185,20 +185,27 @@ function idbDo(mode,fn){ return new Promise((ok,ng)=>{const tx=idb.transaction("
 // IndexedDB を先に見る。前の版の localStorage に記録があれば引き継ぐ
 async function load(){
   let v=null, ls=null;
-  try{ idb=await idbOpen(); v=await idbDo("readonly",s=>s.get("db")); snaps=await idbDo("readonly",s=>s.get("snaps"))||[]; }catch(e){ idb=null; }
-  try{ ls=JSON.parse(localStorage.getItem(KEY)); }catch(e){}
+  const read=async()=>{ try{ idb=await idbOpen(); v=await idbDo("readonly",s=>s.get("db")); snaps=await idbDo("readonly",s=>s.get("snaps"))||[]; }catch(e){ idb=null; } };
+  await read();
+  let only=0; try{ only=Number(localStorage.getItem(MARK))||0; ls=JSON.parse(localStorage.getItem(KEY)); }catch(e){}
+  if(!idb&&only) await read();
+  // 記録が IndexedDB にだけあるのに開けないとき。見本や古い記録で上書きしないよう、この回は保存を止めて知らせる
+  if(!idb&&only){ loadFailed=true; return {players:[],sessions:[],saved:[],settings:{unlocked:false,noticeDone:true},sample:false}; }
   if(v && (!ls || (ls.savedAt||0)<=(v.savedAt||0))) return v;
-  if(ls){ db=ls; save(); return ls; }
+  if(ls){ if(idb){ db=ls; save(); } return ls; }
   return sample();
 }
 let saveQueue=Promise.resolve(), snaps=[];
 // 落ちても失わないよう、その場で localStorage にも書く。起動のときは新しいほうを使う
 function save(){
-  db.savedAt=Date.now();
+  if(loadFailed) return;
+  const at=db.savedAt=Date.now();
   const text=JSON.stringify(db);
-  let kept=false; try{ localStorage.setItem(KEY,text); kept=true; }catch(e){}
+  let kept=false; try{ localStorage.setItem(KEY,text); kept=true; localStorage.removeItem(MARK); }catch(e){}
   saveQueue=saveQueue.then(async()=>{
-    try{ if(!idb) throw 0; await idbDo("readwrite",s=>s.put(JSON.parse(text),"db")); }
+    try{ if(!idb) throw 0; await idbDo("readwrite",s=>s.put(JSON.parse(text),"db"));
+      // 入りきらなかったら、IndexedDB に書けたのを確かめてから古い写しを消す。あとで古い方を読まないように
+      if(!kept) try{ localStorage.removeItem(KEY); localStorage.setItem(MARK,String(at)); }catch(e){} }
     catch(e){ if(!kept){ saveBroken=true; render(); } }
   });
 }
@@ -341,7 +348,7 @@ function render(){
   document.querySelectorAll("nav.tabs button").forEach(b=>b.setAttribute("aria-current",b.dataset.tab===tab));
   const banner = hasSample(db) ? `<div class="sample"><span>いま入っているのは見本のデータです</span><button class="small" id="clearSample">見本を消して始める</button></div>`:"";
   const notice = db.settings.noticeDone ? "" : `<div class="sample"><span>記録はこの端末の中だけに残ります。機種変更などで消えることがあります。iPhone はホーム画面に追加して、アイコンから使ってください。</span><button class="small" id="noticeOk">閉じる</button></div>`;
-  const broken = saveBroken ? `<p class="warn">記録を保存できませんでした。端末の空き容量を確かめてください。</p>`:"";
+  const broken = loadFailed ? `<p class="warn">端末の記録を開けませんでした。記録は消えていません。アプリを一度閉じて、開き直してください。この画面で入れた内容は保存されません。</p>` : saveBroken ? `<p class="warn">記録を保存できませんでした。端末の空き容量を確かめてください。</p>`:"";
   const due = unlocked() && (tab==="stats"||(tab==="sessions"&&!openSession)) && backupDue(db) ? `<div class="sample"><span>ファイルに保存していない記録が ${unsavedGames(db)}半荘あります</span><span class="row"><button class="small ghost" id="bkLater">あとで</button><button class="small" id="bkDue">保存する</button></span><span id="bkMsg" style="flex-basis:100%"></span></div>`:"";
   const until=db.settings.unlockUntil, left=until?Math.ceil((until-Date.now())/864e5):0;
   const expiry = unlocked() && until && left<=14 && (left<=3||!db.settings.expirySkip) && (tab==="stats"||(tab==="sessions"&&!openSession)) ? `<div class="sample"><span>${db.settings.trial?"試用":"コード"}の期限はあと${left}日です（${new Date(until-1).toISOString().slice(0,10)}まで）。先にバックアップを保存してください</span><span class="row">${left>3?'<button class="small ghost" id="expLater">あとで</button>':""}<button class="small" id="expSave">保存する</button></span>${due?"":'<span id="bkMsg" style="flex-basis:100%"></span>'}</div>`:"";
@@ -1344,6 +1351,7 @@ function bindRestore(){
     const want=backupSummary(pending).code;
     takeSnap(true);
     db={...pending,saved:pending.saved||[],rules:pending.rules||[],sample:false,settings:{...pending.settings,backupAt:Math.max(pending.settings?.backupAt||0,db.settings.backupAt||0),...mergeUnlock(db.settings,pending.settings),noticeDone:true}};
+    upgrade();   // 前の版のファイルに足りない項目は、開き直すのを待たずに補う
     openSession=null; undo=null; save(); await saveQueue;
     let back=null; try{ back=idb?await idbDo("readonly",s=>s.get("db")):JSON.parse(localStorage.getItem(KEY)); }catch(e){}
     const same=back&&backupSummary(back).code===want;
@@ -1417,8 +1425,8 @@ function upgrade(){
   render();
   takeSnap();
   // 別の画面で新しく保存されていたら読み直す。古い内容で上書きしないように
-  const fresher=()=>{ try{ const ls=JSON.parse(localStorage.getItem(KEY)); if(ls&&(ls.savedAt||0)>(db.savedAt||0)) location.reload(); }catch(e){} };
-  addEventListener("storage",e=>{ if(e.key===KEY) fresher(); });
+  const fresher=()=>{ try{ const ls=JSON.parse(localStorage.getItem(KEY)), at=Math.max(ls&&ls.savedAt||0,Number(localStorage.getItem(MARK))||0); if(at>(db.savedAt||0)) location.reload(); }catch(e){} };
+  addEventListener("storage",e=>{ if(e.key===KEY||e.key===MARK) fresher(); });
   document.addEventListener("visibilitychange",()=>{ if(document.hidden) takeSnap(); else fresher(); });
   try{ if(navigator.storage&&navigator.storage.persist) navigator.storage.persist(); }catch(e){}
   if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});

@@ -56,7 +56,8 @@ function scoreGame(scores, rule, order, tobiBy){
     i=j+1;
   }
   // 丸めや同点の割り算で合計が0からずれるので、1着が残りを受ける。分け合う形で1着が同点なら、同点の人で分ける
-  if(!direct&&total===expected){
+  // ポイントをそのまま入れる形でも、10.05 のような小数2桁は小数1桁に丸めるのでずれる
+  if(total===expected){
     const diff=Math.round(-ids.reduce((a,id)=>a+res[id].point,0)*10);
     if(diff){
       const tie=rule.tie||"split", top=tie==="split"?sorted.filter(id=>scores[id]===scores[sorted[0]]):[sorted[0]];
@@ -176,9 +177,14 @@ function mergeBackup(d,o,opt={}){
   const out={sets:0,updated:0,differ:0,same:0,players:0,free:0,rules:0}, map={}, taken=new Set();
   const theirs=(o.sessions||[]).filter(s=>!s.sample), used=new Set(theirs.flatMap(s=>s.members));
   (o.players||[]).filter(p=>used.has(p.id)&&d.players.some(x=>x.id===p.id)).forEach(p=>{ map[p.id]=p.id; taken.add(p.id); });
+  // 同じ回に、もうその人として読む人がいるか。2人を1人にしてしまわないために見る
+  const clash=(id,t)=>theirs.some(s=>s.members.includes(id)&&s.members.some(m=>m!==id&&map[m]===t));
   (o.players||[]).filter(p=>used.has(p.id)&&!map[p.id]).forEach(p=>{
     if(p.guest){ ensureGuest(d,p.id); map[p.id]=p.id; return; }
-    const same=d.players.find(x=>!x.guest&&!x.sample&&!taken.has(x.id)&&x.name===p.name);
+    // この端末でほかの人にまとめた人は、まとめた先の人として読む
+    const merged=(d.merged||{})[p.id];
+    if(merged&&d.players.some(x=>x.id===merged)&&!clash(p.id,merged)){ map[p.id]=merged; return; }
+    const same=d.players.find(x=>!x.guest&&!x.sample&&!taken.has(x.id)&&x.name===p.name&&!clash(p.id,x.id));
     if(same){ map[p.id]=same.id; taken.add(same.id); return; }
     const{sample,...copy}=p; d.players.push(copy); map[p.id]=p.id; taken.add(p.id); out.players++;
   });
@@ -205,6 +211,12 @@ function mergePlayer(d,from,to){
   let moved=0, skipped=0;
   d.sessions.filter(s=>s.members.includes(from)).forEach(s=>{ if(swapPlayer(s,from,to)) moved++; else skipped++; });
   if(skipped) return {moved,skipped};
+  // 同じファイルをあとで足しても、まとめた人が戻らないように覚えておく。ゲストは別の日に別の人かもしれないので覚えない
+  if(!(d.players.find(p=>p.id===from)||{}).guest){
+    d.merged=d.merged||{};
+    Object.keys(d.merged).forEach(k=>{ if(d.merged[k]===from) d.merged[k]=to; });
+    d.merged[from]=to; delete d.merged[to];
+  }
   d.players=d.players.filter(p=>p.id!==from);
   if(d.settings.me===from) d.settings.me=to;
   const map=x=>[...new Set(x.map(id=>id===from?to:id))];
